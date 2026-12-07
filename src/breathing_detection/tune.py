@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 from .config import CACHE_DIR, CARD_BAND, EVAL_START_S, RESP_BAND, RESULTS_DIR
-from .fourier import FourierParams, subbands
+from .fourier import V_MAX_MM_S, FourierParams, subbands
 from .io import list_recordings
 from .kalman import OscEKFParams, RateKFParams
 from .preprocess import processed_path
@@ -41,6 +41,7 @@ from .split import grouped_folds, load_split
 from .stream import CONFIG_FILE, StreamConfig, fourier_track, kalman_a, kfb_track, time_grid  # noqa: E501
 
 TUNE_DIR = RESULTS_DIR / "tuning"
+OFF_FACTOR = 1e9          # reject_factor that never fires (rejection off)
 
 
 def load_processed(subject: str, scenario: str) -> dict:
@@ -192,27 +193,38 @@ def main() -> None:
         return grid[best]
 
     def stage_rejection(b):
-        # Segment rejection also acts on the BR spectrum, so this grid is
-        # selected on the sum of the per-subject HR and BR MAE.
-        # reject_factor 1e9 switches the energy test off, v_max inf the step
-        # detector, harmonic_tol_hz 0 the harmonic rejection.
+        """Segment-rejection threshold, step detector and harmonic tolerance.
+
+        Method 3 *is* median-Welch with segment rejection and harmonic
+        rejection, so the selection is restricted to configurations where both
+        are switched on; only their thresholds are tuned. The "off" rows are
+        evaluated as an ablation (reported, never selected). Segment rejection
+        also acts on the BR spectrum, so selection uses the sum of the
+        per-subject HR and BR MAE.
+        """
+        rej = [(5.0, V_MAX_MM_S), (8.0, V_MAX_MM_S), (12.0, V_MAX_MM_S), (20.0, V_MAX_MM_S),
+               (OFF_FACTOR, float("inf"))]                       # last pair = rejection off
         grid = [replace(b, reject_factor=r, v_max=v, harmonic_tol_hz=h)
-                for r, v, h in itertools.product([3.0, 5.0, 8.0, 1e9], [25.0, float("inf")],
-                                                 [0.0, 0.015, 0.03, 0.05])]
+                for (r, v), h in itertools.product(rej, [0.0, 0.01, 0.02, 0.03])]
         jobs_args = [(s, sc, list(enumerate(grid))) for s, sc in recs]
         with ProcessPoolExecutor(args.jobs) as ex:
             df = pd.concat(ex.map(_fourier_job, jobs_args), ignore_index=True)
         tab_hr, tab_br = per_subject_mae(df, "hr"), per_subject_mae(df, "br")
-        best, cv, tr = select_with_cv(tab_hr + tab_br)
+        allowed = [i for i, g in enumerate(grid) if g.reject_factor < OFF_FACTOR and g.harmonic_tol_hz > 0]
+        best, cv, tr = select_with_cv((tab_hr + tab_br).loc[allowed])
         out = _grid_table(grid, tab_hr, "", ["reject_factor", "v_max", "harmonic_tol_hz"])
         out = out.rename(columns={"train_mae": "hr_train_mae"})
         out["br_train_mae"] = tab_br.mean(axis=1).to_numpy()
+        out["selectable"] = [i in allowed for i in range(len(grid))]
         _save_grid(out, "fourier_rejection", n_pass)
+        off = [i for i, g in enumerate(grid) if g.reject_factor >= OFF_FACTOR and g.harmonic_tol_hz == 0][0]
         summary["fourier_rejection"] = {
             "best": {"reject_factor": grid[best].reject_factor, "v_max": grid[best].v_max,
                      "harmonic_tol_hz": grid[best].harmonic_tol_hz},
             "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
             "hr_train_mae": float(tab_hr.loc[best].mean()), "br_train_mae": float(tab_br.loc[best].mean()),
+            "ablation_no_rejection": {"hr_train_mae": float(tab_hr.loc[off].mean()),
+                                      "br_train_mae": float(tab_br.loc[off].mean())},
             "pass": n_pass}
         print("Rejection:", summary["fourier_rejection"], flush=True)
         return grid[best]

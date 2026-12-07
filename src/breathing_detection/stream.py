@@ -31,7 +31,7 @@ cnn+kfA                     CNN HR + Kalman A; BR from Method 1 + Kalman A
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +45,9 @@ METHODS = [
     "raw_fft", "mean_welch", "median_welch", "median_welch+kfA", "kfB",
     "median_welch+kfA_mlR", "median_welch+mlharm+kfA", "cnn", "cnn+kfA",
 ]
+# Ablations evaluated next to the 9 methods (not part of the comparison):
+# median-Welch with every rejection switched off, alone and with Kalman A.
+ABLATIONS = ["abl_median_welch_norej", "abl_median_welch_norej+kfA"]
 K_CANDS = 5
 START_S = CALIB_S          # trackers start right after the calibration segment
 
@@ -198,6 +201,20 @@ def run_recording(disp: np.ndarray, fs: float, cfg: StreamConfig, methods=METHOD
         if "median_welch+kfA" in methods:
             emit("median_welch+kfA", mw.assign(hr=hr_a, br=br_a, hr_accepted=acc_h, br_accepted=acc_b))
         tracks["median_welch+kfA"] = mw.assign(hr=hr_a, br=br_a)
+
+    # Ablation (not one of the 9 methods): the same median-Welch track with
+    # segment, step and harmonic rejection all switched off, alone and with Kalman A.
+    if any(m in methods for m in ABLATIONS):
+        prm = replace(cfg.fourier, reject_factor=1e9, v_max=float("inf"), harmonic_tol_hz=0.0)
+        nr = fourier_track(sig, fs, prm, t_grid)
+        if "abl_median_welch_norej" in methods:
+            emit("abl_median_welch_norej", nr)
+        if "abl_median_welch_norej+kfA" in methods:
+            hr_n, _ = kalman_a(nr["hr"], nr["hr_conf"] / cfg.conf_ref_hr, cfg.kfa_hr,
+                               (60 * CARD_BAND[0], 60 * CARD_BAND[1]))
+            br_n, _ = kalman_a(nr["br"], nr["br_conf"] / cfg.conf_ref_br, cfg.kfa_br,
+                               (60 * RESP_BAND[0], 60 * RESP_BAND[1]))
+            emit("abl_median_welch_norej+kfA", nr.assign(hr=hr_n, br=br_n))
 
     if "kfB" in methods:
         first = mw.iloc[0]   # Model B starts at the first grid time from the Fourier estimate there

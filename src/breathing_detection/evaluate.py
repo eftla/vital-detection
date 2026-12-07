@@ -108,12 +108,12 @@ def bland_altman_figure(df: pd.DataFrame, methods: list[str], rate: str, path):
 def _eval_recording(args):
     subject, scenario = args
     from .ml import load_ml_models
-    from .stream import METHODS, load_config, run_recording
+    from .stream import ABLATIONS, METHODS, load_config, run_recording
     from .tune import load_processed
 
     d = load_processed(subject, scenario)
     cfg = load_config()
-    df = run_recording(d["disp"], d["fs"], cfg, METHODS, ml=load_ml_models(), iq_resid=d["iq_resid"])
+    df = run_recording(d["disp"], d["fs"], cfg, METHODS + ABLATIONS, ml=load_ml_models(), iq_resid=d["iq_resid"])
     t = df.t.to_numpy()
     df["ref_hr"] = d["hr_ref"][t]
     df["ref_br"] = d["br_ref"][t]
@@ -125,7 +125,7 @@ def _eval_recording(args):
 def main() -> None:
     from .io import list_recordings
     from .split import load_split
-    from .stream import METHODS
+    from .stream import ABLATIONS, METHODS
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
@@ -151,14 +151,14 @@ def main() -> None:
     by_both = summarize(est.assign(group=est.subject + "/" + est.scenario), ["method", "group"])
     by_both.insert(1, "level", "subject/scenario")
     metrics = pd.concat([overall, by_subj, by_scen, by_both], ignore_index=True)
-    order = {m: i for i, m in enumerate(METHODS)}
+    order = {m: i for i, m in enumerate(METHODS + ABLATIONS)}
     metrics = metrics.sort_values(["level", "group", "method"], key=lambda s: s.map(order) if s.name == "method" else s)
     metrics.to_csv(RESULTS_DIR / "metrics.csv", index=False, float_format="%.4f")
 
     for rate in ("hr", "br"):
         bland_altman_figure(est, METHODS, rate, FIG_DIR / f"bland_altman_{rate}.png")
     pd.set_option("display.width", 200)
-    print(overall.set_index("method")[["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse", "br_within"]].round(2))
+    print(overall.set_index("method").loc[METHODS + ABLATIONS][["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse", "br_within"]].round(2))
 
 
 if __name__ == "__main__":

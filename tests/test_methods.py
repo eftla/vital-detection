@@ -1,8 +1,9 @@
 """Synthetic-signal tests required by the project spec.
 
 * clean recovery: all classical methods within 0.5 per minute
-* motion: median-Welch + rejection stays within 1 bpm through a burst and a step;
-  raw FFT does not
+* motion: median-Welch + rejection stays within 1 bpm through a burst and a step
+  (at the default and at the most lenient tuned threshold); raw FFT does not,
+  and neither does median-Welch with rejection switched off
 * harmonic trap: strong breathing harmonics near HR do not capture the estimate
 * ramp: both Kalman models track a slowly changing rate
 """
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from breathing_detection.fourier import FourierParams
-from breathing_detection.stream import StreamConfig, run_recording
+from breathing_detection.stream import ABLATIONS, StreamConfig, run_recording
 from conftest import CLASSICAL, FS, sim_disp
 
 
@@ -31,15 +32,25 @@ def test_clean_recovery_all_methods(cfg):
         assert e_br.mean() <= 0.5, (m, e_br.mean())
 
 
+@pytest.mark.parametrize("reject_factor", [3.0, 20.0])   # default and the most lenient tuning value
 @pytest.mark.parametrize("seed", [0, 2, 3, 8])
-def test_motion_burst_and_step(cfg, seed):
+def test_motion_burst_and_step(seed, reject_factor):
+    cfg = StreamConfig(fourier=FourierParams(reject_factor=reject_factor))
     disp, r = sim_disp(duration=150, seed=seed, motion_bursts=[(70, 2.5, 15.0)], steps=[(100, 8.0)])
-    df = run_recording(disp, FS, cfg, methods=["raw_fft", "median_welch"])
+    df = run_recording(disp, FS, cfg, methods=["raw_fft", "median_welch", *ABLATIONS])
     df = df[df.t >= 70]                               # every window that sees the disturbances
     err = _errors(df, r.br, r.hr)
     e_hr, e_br = err["median_welch"]
     assert e_hr.max() <= 1.0 and e_br.max() <= 1.0
     assert err["raw_fft"][0].max() > 5.0              # the naive estimator is fooled
+    # the median alone is not enough: with rejection switched off it fails too
+    assert err["abl_median_welch_norej"][0].max() > 5.0
+
+
+def test_ablation_clean_recovery(cfg):
+    disp, r = sim_disp(duration=120, br=15.0, hr=72.0, seed=1)
+    for m, (e_hr, e_br) in _errors(run_recording(disp, FS, cfg, methods=ABLATIONS), r.br, r.hr).items():
+        assert e_hr.mean() <= 0.5 and e_br.mean() <= 0.5, m
 
 
 def test_harmonic_trap(cfg):
