@@ -74,15 +74,15 @@
         "v_max": 25.0,
         "harmonic_tol_hz": 0.01
       },
-      "train_mae_hr_plus_br": 8.996394619191998,
-      "cv_mae_hr_plus_br": 9.18306181313243,
-      "hr_train_mae": 6.459704633526521,
-      "br_train_mae": 2.5366899856654745,
+      "train_mae_hr_plus_br": 8.41278610618292,
+      "cv_mae_hr_plus_br": 8.570545973628272,
+      "hr_train_mae": 5.897840877280241,
+      "br_train_mae": 2.514945228902682,
       "ablation_no_rejection": {
-        "hr_train_mae": 6.415740337083019,
-        "br_train_mae": 2.4900266618392
+        "hr_train_mae": 5.962591075733253,
+        "br_train_mae": 2.466807937325275
       },
-      "pass": 2
+      "pass": 3
     },
     "fourier_passes": 2
   },
@@ -110,6 +110,7 @@
     "p2_hr_window",
     "p2_rejection",
     "p3_br",
-    "p3_hr_window"
+    "p3_hr_window",
+    "p3_rejection"
   ]
 }

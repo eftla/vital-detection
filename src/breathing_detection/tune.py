@@ -243,7 +243,9 @@ def main() -> None:
         summary["fourier_passes"] = n_pass
         if base == at_start or (n_pass == 1 and args.quick):
             break
-        if f"p{n_pass + 1}_br" not in done:
+        if n_pass == 3:
+            print("pass 3 still changed the configuration; stopping at the 3-pass limit", flush=True)
+        elif f"p{n_pass + 1}_br" not in done:
             print(f"pass {n_pass} changed the configuration -> another pass", flush=True)
     print("Fourier configuration:", asdict(base), flush=True)
 
