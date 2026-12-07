@@ -250,11 +250,17 @@ def main() -> None:
     print("Fourier configuration:", asdict(base), flush=True)
 
     # final Fourier tracks of the training set (also cached for the ML stage) -----------
-    with ProcessPoolExecutor(args.jobs) as ex:
-        tracks = pd.concat(ex.map(_fourier_job_full, [(s, sc, base) for s, sc in train_recordings()]),
-                           ignore_index=True)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    tracks.to_parquet(CACHE_DIR / "train_tracks.parquet", index=False)
+    cache = CACHE_DIR / "train_tracks.parquet"
+    if "tracks" in done and cache.exists():
+        tracks = pd.read_parquet(cache)
+    else:
+        with ProcessPoolExecutor(args.jobs) as ex:
+            tracks = pd.concat(ex.map(_fourier_job_full, [(s, sc, base) for s, sc in train_recordings()]),
+                               ignore_index=True)
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tracks.to_parquet(cache, index=False)
+        done.append("tracks")
+        _save_state(summary, base, done)
     tr_tracks = tracks[tracks.subject.isin({s for s, _ in recs})]
 
     cfg = StreamConfig(fourier=base)
@@ -262,9 +268,17 @@ def main() -> None:
     cfg.conf_ref_br = float(tr_tracks.br_conf.median())
 
     # (c) Kalman A ------------------------------------------------------------------------
+    # q (process noise) and r0 (measurement noise at reference confidence) span
+    # ~3 decades each, so the selected pair is not limited by the grid.
     for rate, band in (("hr", CARD_BAND), ("br", RESP_BAND)):
-        qs = [0.01, 0.05, 0.2, 1.0, 5.0] if rate == "hr" else [0.002, 0.01, 0.05, 0.2, 1.0]
-        rs = [1.0, 4.0, 16.0, 64.0] if rate == "hr" else [0.25, 1.0, 4.0, 16.0]
+        key = f"kalman_a_{rate}"
+        if key in done:
+            setattr(cfg, f"kfa_{rate}", RateKFParams(**summary[key]["best"]))
+            continue
+        if rate == "hr":
+            qs, rs = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 5.0], [4.0, 16.0, 64.0, 256.0, 1024.0]
+        else:
+            qs, rs = [0.0002, 0.0005, 0.002, 0.01, 0.05, 0.2, 1.0], [0.25, 1.0, 4.0, 16.0, 64.0, 256.0]
         grid = [RateKFParams(q=q, r0=r) for q, r in itertools.product(qs, rs)]
         conf_ref = cfg.conf_ref_hr if rate == "hr" else cfg.conf_ref_br
         rows = []
@@ -281,35 +295,42 @@ def main() -> None:
         pd.DataFrame([{"q": p.q, "r0": p.r0, "train_mae": tab.loc[i].mean()} for i, p in enumerate(grid)]).to_csv(
             TUNE_DIR / f"kalman_a_{rate}.csv", index=False)
         setattr(cfg, f"kfa_{rate}", grid[best])
-        summary[f"kalman_a_{rate}"] = {"best": asdict(grid[best]), "train_mae": tr, "cv_mae": cv}
-        print(f"Kalman A {rate}:", summary[f"kalman_a_{rate}"])
+        summary[key] = {"best": asdict(grid[best]), "train_mae": tr, "cv_mae": cv}
+        print(f"Kalman A {rate}:", summary[key], flush=True)
+        done.append(key)
+        _save_state(summary, base, done)
 
     # (d) Kalman B (first 300 s of each recording to bound the cost) ----------------------
-    grid_b = []
-    for mode, qfc, qfr, rr in itertools.product(["joint", "split"], [1e-4, 1e-3, 1e-2], [1e-5, 1e-4], [0.01, 0.1]):
-        grid_b.append(replace(cfg, kfb=OscEKFParams(mode=mode, q_fc=qfc, q_fr=qfr, r_resp=rr,
-                                                   r_card=rr / 20)))
-    jobs_args = [(s, sc, list(enumerate(grid_b)), base, 300.0) for s, sc in recs]
-    with ProcessPoolExecutor(args.jobs) as ex:
-        dfb = pd.concat(ex.map(_kfb_job, jobs_args), ignore_index=True)
-    rows = []
-    for rate in ("hr", "br"):
-        tab = per_subject_mae(dfb, rate)
-        rows.append(tab.mean(axis=1).rename(f"{rate}_train_mae"))
-    # select on HR + BR jointly (sum of the two per-subject MAEs)
-    tab = per_subject_mae(dfb, "hr") + per_subject_mae(dfb, "br")
-    best, cv, tr = select_with_cv(tab)
-    tb = pd.DataFrame([asdict(g.kfb) for g in grid_b])
-    tb = pd.concat([tb, *[r.reset_index(drop=True) for r in rows]], axis=1)
-    tb.to_csv(TUNE_DIR / "kalman_b.csv", index=False)
-    cfg.kfb = grid_b[best].kfb
-    summary["kalman_b"] = {"best": asdict(cfg.kfb), "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
-                           "hr_train_mae": float(rows[0].iloc[best]), "br_train_mae": float(rows[1].iloc[best])}
-    print("Kalman B:", summary["kalman_b"])
+    if "kalman_b" in done:
+        cfg.kfb = OscEKFParams(**summary["kalman_b"]["best"])
+    else:
+        grid_b = []
+        for mode, qfc, qfr, rr in itertools.product(["joint", "split"], [1e-3, 1e-2, 1e-1], [1e-6, 1e-5, 1e-4],
+                                                    [0.03, 0.1, 0.3]):
+            grid_b.append(replace(cfg, kfb=OscEKFParams(mode=mode, q_fc=qfc, q_fr=qfr, r_resp=rr,
+                                                       r_card=rr / 20)))
+        jobs_args = [(s, sc, list(enumerate(grid_b)), base, 300.0) for s, sc in recs]
+        with ProcessPoolExecutor(args.jobs) as ex:
+            dfb = pd.concat(ex.map(_kfb_job, jobs_args), ignore_index=True)
+        rows = []
+        for rate in ("hr", "br"):
+            tab = per_subject_mae(dfb, rate)
+            rows.append(tab.mean(axis=1).rename(f"{rate}_train_mae"))
+        # select on HR + BR jointly (sum of the two per-subject MAEs)
+        tab = per_subject_mae(dfb, "hr") + per_subject_mae(dfb, "br")
+        best, cv, tr = select_with_cv(tab)
+        tb = pd.DataFrame([asdict(g.kfb) for g in grid_b])
+        tb = pd.concat([tb, *[r.reset_index(drop=True) for r in rows]], axis=1)
+        tb.to_csv(TUNE_DIR / "kalman_b.csv", index=False)
+        cfg.kfb = grid_b[best].kfb
+        summary["kalman_b"] = {"best": asdict(cfg.kfb), "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
+                               "hr_train_mae": float(rows[0].iloc[best]), "br_train_mae": float(rows[1].iloc[best])}
+        print("Kalman B:", summary["kalman_b"], flush=True)
+        done.append("kalman_b")
+        _save_state(summary, base, done)
 
     cfg.kfa_hr_ml, cfg.kfa_br_ml = cfg.kfa_hr, cfg.kfa_br   # re-tuned in the ML stage
     cfg.to_json(CONFIG_FILE)
-    _save_state(summary, base, done + ["kalman"])
     (TUNE_DIR / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
     print(f"wrote {CONFIG_FILE}")
 

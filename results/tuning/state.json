@@ -111,6 +111,7 @@
     "p2_rejection",
     "p3_br",
     "p3_hr_window",
-    "p3_rejection"
+    "p3_rejection",
+    "tracks"
   ]
 }
