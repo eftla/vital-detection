@@ -1,0 +1,20 @@
+# Data is never committed (CC-BY dataset, ~6 GB)
+data/raw/
+data/interim/
+data/processed/
+data/uploads/
+*.zip
+*.mat
+# Large intermediate artefacts
+results/cache/
+results/models/*.pt
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+build/
+dist/
+.DS_Store
