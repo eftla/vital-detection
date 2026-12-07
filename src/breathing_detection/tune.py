@@ -301,33 +301,38 @@ def main() -> None:
         _save_state(summary, base, done)
 
     # (d) Kalman B (first 300 s of each recording to bound the cost) ----------------------
-    if "kalman_b" in done:
-        cfg.kfb = OscEKFParams(**summary["kalman_b"]["best"])
-    else:
-        grid_b = []
-        for mode, qfc, qfr, rr in itertools.product(["joint", "split"], [1e-3, 1e-2, 1e-1], [1e-6, 1e-5, 1e-4],
-                                                    [0.03, 0.1, 0.3]):
-            grid_b.append(replace(cfg, kfb=OscEKFParams(mode=mode, q_fc=qfc, q_fr=qfr, r_resp=rr,
-                                                       r_card=rr / 20)))
-        jobs_args = [(s, sc, list(enumerate(grid_b)), base, 300.0) for s, sc in recs]
+    # Two rounds: a coarse grid over both measurement modes, then a local grid
+    # around the coarse optimum (its mode; q_fc x0.1..3, q_fr x0.3..3, r x0.5..2).
+    # The local grid contains the coarse optimum, so it can only improve on it.
+    def kfb_round(key, grid_b):
+        cfgs = [(i, replace(cfg, kfb=g)) for i, g in enumerate(grid_b)]
+        jobs_args = [(s, sc, cfgs, base, 300.0) for s, sc in recs]
         with ProcessPoolExecutor(args.jobs) as ex:
             dfb = pd.concat(ex.map(_kfb_job, jobs_args), ignore_index=True)
-        rows = []
-        for rate in ("hr", "br"):
-            tab = per_subject_mae(dfb, rate)
-            rows.append(tab.mean(axis=1).rename(f"{rate}_train_mae"))
-        # select on HR + BR jointly (sum of the two per-subject MAEs)
-        tab = per_subject_mae(dfb, "hr") + per_subject_mae(dfb, "br")
-        best, cv, tr = select_with_cv(tab)
-        tb = pd.DataFrame([asdict(g.kfb) for g in grid_b])
-        tb = pd.concat([tb, *[r.reset_index(drop=True) for r in rows]], axis=1)
-        tb.to_csv(TUNE_DIR / "kalman_b.csv", index=False)
-        cfg.kfb = grid_b[best].kfb
-        summary["kalman_b"] = {"best": asdict(cfg.kfb), "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
-                               "hr_train_mae": float(rows[0].iloc[best]), "br_train_mae": float(rows[1].iloc[best])}
-        print("Kalman B:", summary["kalman_b"], flush=True)
-        done.append("kalman_b")
+        tab_hr, tab_br = per_subject_mae(dfb, "hr"), per_subject_mae(dfb, "br")
+        best, cv, tr = select_with_cv(tab_hr + tab_br)      # select on HR + BR jointly
+        tb = pd.DataFrame([asdict(g) for g in grid_b])
+        tb["hr_train_mae"] = tab_hr.mean(axis=1).to_numpy()
+        tb["br_train_mae"] = tab_br.mean(axis=1).to_numpy()
+        tb.to_csv(TUNE_DIR / f"{key}.csv", index=False)
+        summary[key] = {"best": asdict(grid_b[best]), "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
+                        "hr_train_mae": float(tab_hr.loc[best].mean()),
+                        "br_train_mae": float(tab_br.loc[best].mean())}
+        print(f"{key}:", summary[key], flush=True)
+        done.append(key)
         _save_state(summary, base, done)
+
+    if "kalman_b" not in done:
+        kfb_round("kalman_b", [OscEKFParams(mode=mode, q_fc=qfc, q_fr=qfr, r_resp=rr, r_card=rr / 20)
+                               for mode, qfc, qfr, rr in itertools.product(
+                                   ["joint", "split"], [1e-3, 1e-2, 1e-1], [1e-6, 1e-5, 1e-4], [0.03, 0.1, 0.3])])
+    if "kalman_b_refine" not in done:
+        c = OscEKFParams(**summary["kalman_b"]["best"])
+        kfb_round("kalman_b_refine", [replace(c, q_fc=c.q_fc * a, q_fr=c.q_fr * b, r_resp=c.r_resp * r,
+                                              r_card=c.r_resp * r / 20)
+                                      for a, b, r in itertools.product([0.1, 0.3, 1.0, 3.0], [0.3, 1.0, 3.0],
+                                                                       [0.5, 1.0, 2.0])])
+    cfg.kfb = OscEKFParams(**summary["kalman_b_refine"]["best"])
 
     cfg.kfa_hr_ml, cfg.kfa_br_ml = cfg.kfa_hr, cfg.kfa_br   # re-tuned in the ML stage
     cfg.to_json(CONFIG_FILE)
