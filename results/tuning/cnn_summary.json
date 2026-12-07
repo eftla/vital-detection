@@ -1,19 +1,19 @@
 {
   "width": 32,
   "cv_mae_by_width": {
-    "16": 4.325306516757674,
+    "16": 4.332343241872111,
     "32": 4.308385111593876
   },
   "epochs_cv": 6,
   "epochs_final": 12,
   "kalman_cnn": {
-    "q": 100.0,
+    "q": 300.0,
     "r0": 16.0,
     "gate": 3.0,
     "rho": 0.9,
     "max_reject": 10,
     "p0": 100.0
   },
-  "kalman_cnn_cv_mae": 4.218528144832745,
-  "kalman_cnn_train_mae": 4.218528144832745
+  "kalman_cnn_cv_mae": 4.218124478239556,
+  "kalman_cnn_train_mae": 4.217937319489137
 }
