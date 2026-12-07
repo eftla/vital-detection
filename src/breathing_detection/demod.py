@@ -162,11 +162,17 @@ def phase_to_displacement_mm(phi: np.ndarray) -> np.ndarray:
 
 
 def decimate_causal(x: np.ndarray, fs_in: float, fs_out: float) -> np.ndarray:
-    """Causal anti-alias low-pass (Butterworth, order 6, 0.6·Nyquist_out) + decimation."""
+    """Causal anti-alias low-pass (Butterworth, order 6, 0.6·Nyquist_out) + decimation.
+
+    The filter starts in its steady state for the first sample (``sosfilt_zi``
+    scaled by x[0]); starting from zero would turn the large I/Q DC offset into
+    a big start-up transient. Using x[0] keeps it causal.
+    """
     factor = int(round(fs_in / fs_out))
     assert abs(fs_in / factor - fs_out) < 1e-9, "fs_in must be an integer multiple of fs_out"
     sos = ss.butter(6, 0.6 * fs_out / 2, fs=fs_in, output="sos")
-    return ss.sosfilt(sos, x)[::factor]
+    y, _ = ss.sosfilt(sos, x, zi=ss.sosfilt_zi(sos) * x[0])
+    return y[::factor]
 
 
 @dataclass
