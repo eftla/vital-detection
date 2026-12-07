@@ -1,0 +1,75 @@
+{
+  "fourier": {
+    "spectrum": "median",
+    "br_win_s": 120,
+    "br_seg_s": 30,
+    "hr_win_s": 60,
+    "hr_seg_s": 6,
+    "reject_factor": 20.0,
+    "ref_span_s": 120.0,
+    "v_max": 25.0,
+    "harmonic_tol_hz": 0.01,
+    "harmonics": [
+      2,
+      3
+    ],
+    "k_candidates": 5
+  },
+  "kfa_hr": {
+    "q": 0.001,
+    "r0": 256.0,
+    "gate": 3.0,
+    "rho": 0.9,
+    "max_reject": 10,
+    "p0": 100.0
+  },
+  "kfa_br": {
+    "q": 0.0005,
+    "r0": 64.0,
+    "gate": 3.0,
+    "rho": 0.9,
+    "max_reject": 10,
+    "p0": 100.0
+  },
+  "conf_ref_hr": 29.065221894828163,
+  "conf_ref_br": 52.415374765552656,
+  "kfa_hr_ml": {
+    "q": 0.001,
+    "r0": 256.0,
+    "gate": 3.0,
+    "rho": 0.9,
+    "max_reject": 10,
+    "p0": 100.0
+  },
+  "kfa_br_ml": {
+    "q": 0.0005,
+    "r0": 64.0,
+    "gate": 3.0,
+    "rho": 0.9,
+    "max_reject": 10,
+    "p0": 100.0
+  },
+  "kfa_hr_cnn": {
+    "q": 0.5,
+    "r0": 4.0,
+    "gate": 3.0,
+    "rho": 0.9,
+    "max_reject": 10,
+    "p0": 100.0
+  },
+  "kfb": {
+    "mode": "joint",
+    "harmonic": true,
+    "harmonic3": true,
+    "q_phase": 0.001,
+    "q_fr": 1e-05,
+    "q_fc": 0.001,
+    "q_ar": 0.5,
+    "q_ac": 0.001,
+    "q_drift": 0.01,
+    "r_resp": 0.1,
+    "r_card": 0.005,
+    "gate": 4.0
+  },
+  "kfb_decim": 2
+}

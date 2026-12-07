@@ -1,0 +1,131 @@
+{
+  "fourier_br": {
+    "best": {
+      "br_win_s": 120,
+      "br_seg_s": 30
+    },
+    "train_mae": 2.514945228902682,
+    "cv_mae": 2.631653150974536,
+    "pass": 3
+  },
+  "fourier_hr_window": {
+    "best": {
+      "hr_win_s": 60,
+      "hr_seg_s": 6
+    },
+    "train_mae": 5.897840877280241,
+    "cv_mae": 5.984560930799443,
+    "pass": 3
+  },
+  "pass_start": {
+    "1": {
+      "spectrum": "median",
+      "br_win_s": 45.0,
+      "br_seg_s": 20.0,
+      "hr_win_s": 16.0,
+      "hr_seg_s": 8.0,
+      "reject_factor": 3.0,
+      "ref_span_s": 120.0,
+      "v_max": 25.0,
+      "harmonic_tol_hz": 0.05,
+      "harmonics": [
+        2,
+        3
+      ],
+      "k_candidates": 5
+    },
+    "2": {
+      "spectrum": "median",
+      "br_win_s": 60,
+      "br_seg_s": 30,
+      "hr_win_s": 16,
+      "hr_seg_s": 8,
+      "reject_factor": 20.0,
+      "ref_span_s": 120.0,
+      "v_max": 25.0,
+      "harmonic_tol_hz": 0.01,
+      "harmonics": [
+        2,
+        3
+      ],
+      "k_candidates": 5
+    },
+    "3": {
+      "spectrum": "median",
+      "br_win_s": 90,
+      "br_seg_s": 30,
+      "hr_win_s": 30,
+      "hr_seg_s": 6,
+      "reject_factor": 20.0,
+      "ref_span_s": 120.0,
+      "v_max": 25.0,
+      "harmonic_tol_hz": 0.01,
+      "harmonics": [
+        2,
+        3
+      ],
+      "k_candidates": 5
+    }
+  },
+  "fourier_rejection": {
+    "best": {
+      "reject_factor": 20.0,
+      "v_max": 25.0,
+      "harmonic_tol_hz": 0.01
+    },
+    "train_mae_hr_plus_br": 8.41278610618292,
+    "cv_mae_hr_plus_br": 8.570545973628272,
+    "hr_train_mae": 5.897840877280241,
+    "br_train_mae": 2.514945228902682,
+    "ablation_no_rejection": {
+      "hr_train_mae": 5.962591075733253,
+      "br_train_mae": 2.466807937325275
+    },
+    "pass": 3
+  },
+  "fourier_passes": 3,
+  "kalman_a_hr": {
+    "best": {
+      "q": 0.001,
+      "r0": 256.0,
+      "gate": 3.0,
+      "rho": 0.9,
+      "max_reject": 10,
+      "p0": 100.0
+    },
+    "train_mae": 5.281288505328878,
+    "cv_mae": 5.289858903460516
+  },
+  "kalman_a_br": {
+    "best": {
+      "q": 0.0005,
+      "r0": 64.0,
+      "gate": 3.0,
+      "rho": 0.9,
+      "max_reject": 10,
+      "p0": 100.0
+    },
+    "train_mae": 2.392680250776682,
+    "cv_mae": 2.3938462745253646
+  },
+  "kalman_b": {
+    "best": {
+      "mode": "joint",
+      "harmonic": true,
+      "harmonic3": true,
+      "q_phase": 0.001,
+      "q_fr": 1e-05,
+      "q_fc": 0.001,
+      "q_ar": 0.5,
+      "q_ac": 0.001,
+      "q_drift": 0.01,
+      "r_resp": 0.1,
+      "r_card": 0.005,
+      "gate": 4.0
+    },
+    "train_mae_hr_plus_br": 9.797124698116155,
+    "cv_mae_hr_plus_br": 10.763693400778099,
+    "hr_train_mae": 5.979414420640256,
+    "br_train_mae": 3.8177102774758986
+  }
+}

@@ -74,6 +74,11 @@ def _cnn_recs_job(args):
             "t": t[::step][np.isfinite(hr[::step])].astype(float), "hr": hr[::step][np.isfinite(hr[::step])]}
 
 
+def _save_kfa_grid(grid, tab, name):
+    pd.DataFrame([{"q": p.q, "r0": p.r0, "train_mae": tab.loc[i].mean()} for i, p in enumerate(grid)]).to_csv(
+        TUNE_DIR / f"{name}.csv", index=False)
+
+
 def _kfa_table(df, rate, p_col, grid, band):
     rows = []
     for ci, prm in enumerate(grid):
@@ -124,6 +129,7 @@ def train_quality(feats: pd.DataFrame, tracks: pd.DataFrame, folds, summary: dic
         kgrid = [RateKFParams(q=q, r0=r) for q, r in itertools.product(qs, rs)]
         tab = _kfa_table(tracks, rate, f"p_{rate}", kgrid, band)
         best, cv, trm = select_with_cv(tab)
+        _save_kfa_grid(kgrid, tab, f"kalman_ml_r_{rate}")
         setattr(cfg, f"kfa_{rate}_ml", kgrid[best])
         # hand-designed R for comparison on the same seconds
         tracks[f"w_{rate}"] = tracks[f"{rate}_conf"] / getattr(cfg, f"conf_ref_{rate}")
@@ -210,10 +216,12 @@ def train_cnn(recs: list[dict], folds3, summary: dict, epochs_cv: int = 6) -> No
         rows.append(pd.DataFrame({"subject": r["subject"], "scenario": r["scenario"], "t": r["t_all"],
                                   "hr": oof[(w, r["subject"], r["scenario"])], "ref_hr": r["hr_all"], "one": 1.0}))
     df = pd.concat(rows, ignore_index=True)
-    kgrid = [RateKFParams(q=q, r0=r0) for q, r0 in itertools.product([0.01, 0.05, 0.2, 1.0, 5.0, 20.0, 100.0],
+    kgrid = [RateKFParams(q=q, r0=r0) for q, r0 in itertools.product([0.01, 0.05, 0.2, 1.0, 5.0, 20.0, 100.0, 300.0, 1000.0],
                                                                          [1.0, 4.0, 16.0, 64.0, 256.0])]
     tab = _kfa_table(df, "hr", "one", kgrid, CARD_BAND)
     best, kcv, ktr = select_with_cv(tab)
+    _save_kfa_grid(kgrid, tab, "kalman_cnn")
+    df.to_parquet(CACHE_DIR / "cnn_oof.parquet", index=False)   # out-of-fold CNN predictions
     print(f"  final CNN (width {w}) on all training subjects", flush=True)
     final = CNNRegressor(prm=CNNParams(width=w))
     final.fit(recs, seed=0)
