@@ -12,8 +12,9 @@ Selection procedure (the same for every parameter group):
    honest estimate of how well the *selection procedure* generalises.
 3. The final configuration is the best one on all 24 training subjects.
 
-Stages: (a) BR window/segment, (b) HR window/segment, motion threshold and
-harmonic tolerance, (c) Kalman A (Q, R) for BR and HR, (d) Kalman B (mode,
+Stages: (a) BR window/segment, (b) HR window/segment, then motion threshold,
+step detector and harmonic tolerance; (a) and (b) are repeated (coordinate
+descent) until a pass changes nothing, at most 3 passes; (c) Kalman A (Q, R) for BR and HR, (d) Kalman B (mode,
 process and measurement noise) on the first 300 s of each recording.
 Results: ``results/tuning/*.csv`` and ``results/models/stream_config.json``.
 The per-second Fourier tracks of the training set (final configuration) are
@@ -125,49 +126,114 @@ def _grid_table(grid, tab, cv_note, fields):
     return out
 
 
+STATE_FILE = TUNE_DIR / "state.json"
+
+
+def _save_state(summary: dict, base: FourierParams, done: list[str]) -> None:
+    STATE_FILE.write_text(json.dumps({"summary": summary, "base": asdict(base), "done": done},
+                                     indent=2, default=float))
+
+
+def _params(d: dict) -> FourierParams:
+    return FourierParams(**{**d, "harmonics": tuple(d["harmonics"])})
+
+
+def _load_state() -> tuple[dict, FourierParams, list[str]]:
+    st = json.loads(STATE_FILE.read_text())
+    return st["summary"], _params(st["base"]), st["done"]
+
+
+def _save_grid(table: pd.DataFrame, name: str, n_pass: int) -> None:
+    """Write the grid table (latest pass under the plain name, every pass numbered)."""
+    table.to_csv(TUNE_DIR / f"{name}.csv", index=False)
+    table.to_csv(TUNE_DIR / f"{name}_pass{n_pass}.csv", index=False)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="use a third of the training recordings")
+    ap.add_argument("--resume", action="store_true", help="skip the stages recorded in results/tuning/state.json")
     args = ap.parse_args()
     TUNE_DIR.mkdir(parents=True, exist_ok=True)
     recs = train_recordings()
     if args.quick:
         recs = recs[::3]
     print(f"Tuning on {len(recs)} training recordings from {len({s for s, _ in recs})} subjects")
-    summary = {}
-    base = FourierParams()
+    summary, base, done = _load_state() if args.resume else ({}, FourierParams(), [])
 
-    # (a) BR: window and segment length -------------------------------------------------
-    grid = [replace(base, br_win_s=w, br_seg_s=s)
-            for w, s in itertools.product([30, 45, 60], [10, 15, 20, 30]) if s <= w / 1.5]
-    best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "br")
-    _grid_table(grid, tab, "", ["br_win_s", "br_seg_s"]).to_csv(TUNE_DIR / "fourier_br.csv", index=False)
-    base = grid[best]
-    summary["fourier_br"] = {"best": {"br_win_s": base.br_win_s, "br_seg_s": base.br_seg_s},
-                             "train_mae": tr, "cv_mae": cv}
-    print("BR:", summary["fourier_br"])
+    def stage(key, fn):
+        """Run one stage unless a resumed state already holds it; checkpoint afterwards."""
+        nonlocal base
+        if key in done:
+            return
+        base = fn(base)
+        done.append(key)
+        _save_state(summary, base, done)
 
-    # (b) HR: window/segment, then motion threshold, step detector and harmonic tolerance -------
-    grid = [replace(base, hr_win_s=w, hr_seg_s=s)
-            for w, s in itertools.product([10, 16, 20], [5, 6, 8, 10]) if s <= w / 1.5]
-    best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "hr")
-    _grid_table(grid, tab, "", ["hr_win_s", "hr_seg_s"]).to_csv(TUNE_DIR / "fourier_hr_window.csv", index=False)
-    base = grid[best]
-    summary["fourier_hr_window"] = {"best": {"hr_win_s": base.hr_win_s, "hr_seg_s": base.hr_seg_s},
-                                    "train_mae": tr, "cv_mae": cv}
-    print("HR window:", summary["fourier_hr_window"])
+    def stage_br(b):
+        grid = [replace(b, br_win_s=w, br_seg_s=s)
+                for w, s in itertools.product([30, 45, 60, 90], [10, 15, 20, 30, 45]) if s <= w / 1.5]
+        best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "br")
+        _save_grid(_grid_table(grid, tab, "", ["br_win_s", "br_seg_s"]), "fourier_br", n_pass)
+        summary["fourier_br"] = {"best": {"br_win_s": grid[best].br_win_s, "br_seg_s": grid[best].br_seg_s},
+                                 "train_mae": tr, "cv_mae": cv, "pass": n_pass}
+        print("BR:", summary["fourier_br"], flush=True)
+        return grid[best]
 
-    grid = [replace(base, reject_factor=r, v_max=v, harmonic_tol_hz=h)
-            for r, v, h in itertools.product([2.5, 3.0, 5.0, 1e9], [25.0, float("inf")], [0.03, 0.05, 0.08])]
-    best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "hr")
-    _grid_table(grid, tab, "", ["reject_factor", "v_max", "harmonic_tol_hz"]).to_csv(
-        TUNE_DIR / "fourier_hr_rejection.csv", index=False)
-    base = grid[best]
-    summary["fourier_hr_rejection"] = {"best": {"reject_factor": base.reject_factor, "v_max": base.v_max,
-                                                "harmonic_tol_hz": base.harmonic_tol_hz},
-                                       "train_mae": tr, "cv_mae": cv}
-    print("HR rejection:", summary["fourier_hr_rejection"])
+    def stage_hr_window(b):
+        grid = [replace(b, hr_win_s=w, hr_seg_s=s)
+                for w, s in itertools.product([10, 16, 20, 30], [5, 6, 8, 10, 15]) if s <= w / 1.5]
+        best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "hr")
+        _save_grid(_grid_table(grid, tab, "", ["hr_win_s", "hr_seg_s"]), "fourier_hr_window", n_pass)
+        summary["fourier_hr_window"] = {"best": {"hr_win_s": grid[best].hr_win_s, "hr_seg_s": grid[best].hr_seg_s},
+                                        "train_mae": tr, "cv_mae": cv, "pass": n_pass}
+        print("HR window:", summary["fourier_hr_window"], flush=True)
+        return grid[best]
+
+    def stage_rejection(b):
+        # Segment rejection also acts on the BR spectrum, so this grid is
+        # selected on the sum of the per-subject HR and BR MAE.
+        # reject_factor 1e9 switches the energy test off, v_max inf the step
+        # detector, harmonic_tol_hz 0 the harmonic rejection.
+        grid = [replace(b, reject_factor=r, v_max=v, harmonic_tol_hz=h)
+                for r, v, h in itertools.product([3.0, 5.0, 8.0, 1e9], [25.0, float("inf")],
+                                                 [0.0, 0.015, 0.03, 0.05])]
+        jobs_args = [(s, sc, list(enumerate(grid))) for s, sc in recs]
+        with ProcessPoolExecutor(args.jobs) as ex:
+            df = pd.concat(ex.map(_fourier_job, jobs_args), ignore_index=True)
+        tab_hr, tab_br = per_subject_mae(df, "hr"), per_subject_mae(df, "br")
+        best, cv, tr = select_with_cv(tab_hr + tab_br)
+        out = _grid_table(grid, tab_hr, "", ["reject_factor", "v_max", "harmonic_tol_hz"])
+        out = out.rename(columns={"train_mae": "hr_train_mae"})
+        out["br_train_mae"] = tab_br.mean(axis=1).to_numpy()
+        _save_grid(out, "fourier_rejection", n_pass)
+        summary["fourier_rejection"] = {
+            "best": {"reject_factor": grid[best].reject_factor, "v_max": grid[best].v_max,
+                     "harmonic_tol_hz": grid[best].harmonic_tol_hz},
+            "train_mae_hr_plus_br": tr, "cv_mae_hr_plus_br": cv,
+            "hr_train_mae": float(tab_hr.loc[best].mean()), "br_train_mae": float(tab_br.loc[best].mean()),
+            "pass": n_pass}
+        print("Rejection:", summary["fourier_rejection"], flush=True)
+        return grid[best]
+
+    # (a)+(b): coordinate descent over the three Fourier parameter groups,
+    # repeated until a full pass changes nothing (at most 3 passes).
+    for n_pass in range(1, 4):
+        # configuration at the start of this pass (kept in the state for --resume)
+        starts = summary.setdefault("pass_start", {})
+        if str(n_pass) not in starts:
+            starts[str(n_pass)] = asdict(base)
+        at_start = _params(starts[str(n_pass)])
+        stage(f"p{n_pass}_br", stage_br)
+        stage(f"p{n_pass}_hr_window", stage_hr_window)
+        stage(f"p{n_pass}_rejection", stage_rejection)
+        summary["fourier_passes"] = n_pass
+        if base == at_start or (n_pass == 1 and args.quick):
+            break
+        if f"p{n_pass + 1}_br" not in done:
+            print(f"pass {n_pass} changed the configuration -> another pass", flush=True)
+    print("Fourier configuration:", asdict(base), flush=True)
 
     # final Fourier tracks of the training set (also cached for the ML stage) -----------
     with ProcessPoolExecutor(args.jobs) as ex:
@@ -229,6 +295,7 @@ def main() -> None:
 
     cfg.kfa_hr_ml, cfg.kfa_br_ml = cfg.kfa_hr, cfg.kfa_br   # re-tuned in the ML stage
     cfg.to_json(CONFIG_FILE)
+    _save_state(summary, base, done + ["kalman"])
     (TUNE_DIR / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
     print(f"wrote {CONFIG_FILE}")
 
