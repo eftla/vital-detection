@@ -78,7 +78,7 @@ r = simulate(duration=150, seed=0, motion_bursts=[(70, 2.5, 15.0)], steps=[(100,
 disp = demodulate(r.i, r.q, r.fs).disp
 sig = subbands(disp, 50.0)
 e = 80 * 50 + 1; nh = 16 * 50
-mot = motion_mask(sig["card"][e - 6000:e], 50.0, 3.0)[-nh:]
+mot = motion_mask(sig["card"][max(0, e - 6000):e], 50.0, 3.0)[-nh:]
 x = sig["card"][e - nh:e]
 fig, ax = plt.subplots(1, 2, figsize=(12, 4))
 ax[0].plot(np.arange(nh) / 50, x); ax[0].fill_between(np.arange(nh) / 50, x.min(), x.max(), where=mot, color="orange", alpha=0.3)
@@ -99,9 +99,12 @@ print("candidates:", [(round(60 * f, 1)) for f, _ in w.hr_cands], "BR:", round(w
     ("md", "## Tuning results (training subjects, grouped CV)"),
     ("code", """\
 summary = json.loads((RESULTS_DIR / "tuning" / "summary.json").read_text())
-for k in ("fourier_br", "fourier_hr_window", "fourier_hr_rejection"):
+for k in ("fourier_br", "fourier_hr_window", "fourier_rejection"):
     print(k, summary[k])
-pd.read_csv(RESULTS_DIR / "tuning" / "fourier_hr_rejection.csv").sort_values("train_mae").head(8)"""),
+# rejection grid: 'selectable' rows have segment and harmonic rejection switched on (method 3);
+# the others are the ablation (reported, never selected)
+rej = pd.read_csv(RESULTS_DIR / "tuning" / "fourier_rejection.csv")
+rej.assign(sum=rej.hr_train_mae + rej.br_train_mae).sort_values("sum").head(10)"""),
     ("md", "## Raw vs. mean vs. median on a training recording"),
     ("code", """\
 from breathing_detection.stream import run_recording, load_config
@@ -144,8 +147,9 @@ ax[1].plot(t50[m50], sig["card"][m50], "k", lw=1, label="cardiac band"); ax[1].p
     ("md", "## Tuning tables"),
     ("code", """\
 summary = json.loads((RESULTS_DIR / "tuning" / "summary.json").read_text())
-for k in ("kalman_a_hr", "kalman_a_br", "kalman_b"): print(k, summary[k])
-pd.read_csv(RESULTS_DIR / "tuning" / "kalman_b.csv").sort_values("hr_train_mae").head(8)"""),
+for k in ("kalman_a_hr", "kalman_a_br", "kalman_b", "kalman_b_refine"): print(k, summary[k])
+kb = pd.read_csv(RESULTS_DIR / "tuning" / "kalman_b_refine.csv")
+kb.assign(sum=kb.hr_train_mae + kb.br_train_mae).sort_values("sum").head(8)"""),
 ]
 
 ml = [
@@ -162,7 +166,7 @@ ml = load_ml_models()
 imp = pd.Series(ml.quality_hr.booster.feature_importance("gain"), index=QUALITY_FEATURES).sort_values()
 imp.plot.barh(figsize=(6, 5), title="HR quality classifier: feature importance (gain)")"""),
     ("code", "pd.Series(s['harmonic'])"),
-    ("code", "pd.Series({k: v for k, v in s['cnn'].items()})"),
+    ("code", "pd.Series(json.loads((RESULTS_DIR / 'tuning' / 'cnn_summary.json').read_text()))"),
     ("md", "## The ML methods on a training recording (in-sample for the models — illustration only)"),
     ("code", """\
 from breathing_detection.stream import run_recording, load_config
@@ -194,6 +198,9 @@ for a, rate in zip(ax, ("hr", "br")):
     t = met[met.level == "subject"].pivot(index="method", columns="group", values=f"{rate}_mae").loc[METHODS]
     t.T.plot(ax=a, marker="o"); a.set_title(f"{rate.upper()} MAE per test subject"); a.legend(fontsize=7)
 plt.tight_layout()"""),
+    ("md", "Subject-level comparison with median-Welch (method 3): mean of per-subject MAE, difference "
+           "(negative = better), 95 % bootstrap CI over the 6 test subjects, subjects improved."),
+    ("code", """pd.read_csv(RESULTS_DIR / "comparison.csv").round(2)"""),
     ("code", """\
 from IPython.display import Image, display
 for r in ("hr", "br"): display(Image(filename=str(FIG_DIR / f"bland_altman_{r}.png"), width=900))"""),
