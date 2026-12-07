@@ -35,6 +35,22 @@
         ],
         "k_candidates": 5
       }
+    },
+    "fourier_rejection": {
+      "best": {
+        "reject_factor": 20.0,
+        "v_max": 25.0,
+        "harmonic_tol_hz": 0.01
+      },
+      "train_mae_hr_plus_br": 9.648619218737215,
+      "cv_mae_hr_plus_br": 9.648619218737215,
+      "hr_train_mae": 7.07650516593755,
+      "br_train_mae": 2.572114052799664,
+      "ablation_no_rejection": {
+        "hr_train_mae": 6.988117551323966,
+        "br_train_mae": 2.511744890268473
+      },
+      "pass": 1
     }
   },
   "base": {
@@ -43,10 +59,10 @@
     "br_seg_s": 30,
     "hr_win_s": 16,
     "hr_seg_s": 8,
-    "reject_factor": 3.0,
+    "reject_factor": 20.0,
     "ref_span_s": 120.0,
     "v_max": 25.0,
-    "harmonic_tol_hz": 0.05,
+    "harmonic_tol_hz": 0.01,
     "harmonics": [
       2,
       3
@@ -55,6 +71,7 @@
   },
   "done": [
     "p1_br",
-    "p1_hr_window"
+    "p1_hr_window",
+    "p1_rejection"
   ]
 }
