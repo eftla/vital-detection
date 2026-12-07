@@ -2,12 +2,12 @@
   "summary": {
     "fourier_br": {
       "best": {
-        "br_win_s": 90,
+        "br_win_s": 120,
         "br_seg_s": 30
       },
-      "train_mae": 2.5366899856654745,
-      "cv_mae": 2.676253554182254,
-      "pass": 2
+      "train_mae": 2.514945228902682,
+      "cv_mae": 2.631653150974536,
+      "pass": 3
     },
     "fourier_hr_window": {
       "best": {
@@ -50,6 +50,22 @@
           3
         ],
         "k_candidates": 5
+      },
+      "3": {
+        "spectrum": "median",
+        "br_win_s": 90,
+        "br_seg_s": 30,
+        "hr_win_s": 30,
+        "hr_seg_s": 6,
+        "reject_factor": 20.0,
+        "ref_span_s": 120.0,
+        "v_max": 25.0,
+        "harmonic_tol_hz": 0.01,
+        "harmonics": [
+          2,
+          3
+        ],
+        "k_candidates": 5
       }
     },
     "fourier_rejection": {
@@ -68,11 +84,11 @@
       },
       "pass": 2
     },
-    "fourier_passes": 1
+    "fourier_passes": 2
   },
   "base": {
     "spectrum": "median",
-    "br_win_s": 90,
+    "br_win_s": 120,
     "br_seg_s": 30,
     "hr_win_s": 30,
     "hr_seg_s": 6,
@@ -92,6 +108,7 @@
     "p1_rejection",
     "p2_br",
     "p2_hr_window",
-    "p2_rejection"
+    "p2_rejection",
+    "p3_br"
   ]
 }
