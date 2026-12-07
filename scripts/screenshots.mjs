@@ -6,7 +6,10 @@
 // docs/img/dashboard_results.png.
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+
+// CommonJS resolution (honours NODE_PATH, where a global Playwright usually lives)
+const { chromium } = createRequire(import.meta.url)("playwright");
 
 const PORT = 8599;
 const URL = `http://localhost:${PORT}`;
@@ -18,7 +21,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function waitForServer() {
   for (let i = 0; i < 60; i++) {
-    try { const r = await fetch(URL); if (r.ok) return; } catch {}
+    try {
+      const r = await fetch(URL);
+      if (r.ok) return;
+    } catch {}
     await sleep(1000);
   }
   throw new Error("streamlit did not start");
@@ -32,24 +38,26 @@ async function settle(page) {
 }
 
 async function pick(page, label, option) {
-  const box = page.locator('[data-testid="stSidebar"] [data-testid="stSelectbox"]').filter({ hasText: label });
-  await box.locator('div[data-baseweb="select"]').click();
-  await page.locator('li[role="option"]').filter({ hasText: option }).first().click();
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option }).first().click();
   await settle(page);
+}
+
+async function playbackTime(page) {
+  const txt = await page.getByText(/t = \d+ s \//).first().innerText().catch(() => "");
+  const m = txt.match(/t = (\d+) s/);
+  return m ? Number(m[1]) : -1;
 }
 
 async function seekTo(page, seconds) {
   // play at 20x until the playback time passes `seconds`, then pause
+  await page.getByText("20×", { exact: true }).click();
+  await settle(page);
   await page.getByRole("button", { name: /Play/ }).click();
-  await page.getByText("20×").click();
-  for (let i = 0; i < 120; i++) {
-    const txt = await page.locator("text=/t = \\d+ s/").first().innerText().catch(() => "");
-    const m = txt.match(/t = (\d+) s/);
-    if (m && Number(m[1]) >= seconds) break;
-    await sleep(500);
-  }
+  for (let i = 0; i < 240 && (await playbackTime(page)) < seconds; i++) await sleep(250);
   await page.getByRole("button", { name: /Pause/ }).click();
   await settle(page);
+  console.log(`paused at t = ${await playbackTime(page)} s`);
 }
 
 try {
@@ -63,7 +71,7 @@ try {
   await page.screenshot({ path: "docs/img/dashboard_live.png", fullPage: true });
 
   await pick(page, "Scenario", "Valsalva");
-  await seekTo(page, 400);
+  await seekTo(page, 405);
   await page.screenshot({ path: "docs/img/dashboard_live_valsalva.png", fullPage: true });
 
   await page.getByRole("tab", { name: "Test-set results" }).click();

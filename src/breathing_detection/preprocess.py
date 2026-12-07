@@ -121,13 +121,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--subjects", nargs="+", metavar="GDNxxxx", help="only these subjects")
     args = ap.parse_args()
-    recs = [(s, sc, args.force) for s, sc, _ in list_recordings()]
+    recs = [(s, sc, args.force) for s, sc, _ in list_recordings() if not args.subjects or s in args.subjects]
     if not recs:
         raise SystemExit("No .mat files found - run `python scripts/download_data.py` first.")
     with ProcessPoolExecutor(args.jobs) as ex:
         rows = list(ex.map(_job, recs))
     df = pd.DataFrame(rows).sort_values(["subject", "scenario"])
+    if args.subjects:     # partial run: update the summary rows of these subjects only
+        old = PROCESSED_DIR / "summary.csv"
+        if old.exists():
+            prev = pd.read_csv(old)
+            df = pd.concat([prev[~prev.subject.isin(args.subjects)], df]).sort_values(["subject", "scenario"])
     df.to_csv(PROCESSED_DIR / "summary.csv", index=False)
     pd.set_option("display.width", 200)
     print(df.describe(include="all").T[["count", "mean", "min", "max"]])

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import time
@@ -113,13 +114,27 @@ def download(file: dict, dest: Path, retries: int = 5) -> None:
     part.rename(dest)
 
 
-def extract(zip_path: Path) -> int:
-    """Extract all .mat files of a zip into data/raw/mat/<subject>/ (skips existing)."""
+def zip_subjects(name: str) -> range | None:
+    """Subject numbers a dataset zip holds, from its name (e.g. ..._01_to_10_...)."""
+    m = re.search(r"subject_(\d+)_to_(\d+)", name)
+    return range(int(m.group(1)), int(m.group(2)) + 1) if m else None
+
+
+def subject_number(subject: str) -> int:
+    return int(re.sub(r"\D", "", subject))
+
+
+def extract(zip_path: Path, subjects: set[str] | None = None) -> int:
+    """Extract the .mat files of a zip into data/raw/mat/<subject>/ (skips existing).
+
+    With `subjects`, only those subjects' folders are extracted."""
     n = 0
     with zipfile.ZipFile(zip_path) as z:
         for info in z.infolist():
             name = Path(info.filename)
             if name.suffix != ".mat":
+                continue
+            if subjects is not None and name.parent.name not in subjects:
                 continue
             # Guard against path traversal: keep only "<subject>/<file>.mat".
             target = MAT_DIR / name.parent.name / name.name
@@ -137,7 +152,11 @@ def main() -> None:
     ap.add_argument("--from-zip", nargs="+", type=Path, help="use local zip files instead of downloading")
     ap.add_argument("--no-extract", action="store_true", help="download only")
     ap.add_argument("--skip-md5", action="store_true", help="trust files that already exist with the right size")
+    ap.add_argument("--subjects", nargs="+", metavar="GDNxxxx",
+                    help="only these subjects: download just the zip(s) holding them and extract only them "
+                         "(e.g. --subjects GDN0003 for a dashboard demo, ~2 GB)")
     args = ap.parse_args()
+    wanted = {s.upper() for s in args.subjects} if args.subjects else None
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
     if args.from_zip:
@@ -153,6 +172,9 @@ def main() -> None:
     else:
         zips = []
         for f in list_files():
+            rng = zip_subjects(f["name"])
+            if wanted is not None and rng is not None and not any(subject_number(s) in rng for s in wanted):
+                continue                      # this zip holds none of the requested subjects
             dest = RAW_DIR / f["name"]
             ok = dest.exists() and dest.stat().st_size == f["size"]
             if ok and not args.skip_md5:
@@ -167,7 +189,7 @@ def main() -> None:
 
     if not args.no_extract:
         for z in zips:
-            print(f"[unzip] {z.name}: {extract(z)} new .mat files")
+            print(f"[unzip] {z.name}: {extract(z, wanted)} new .mat files")
         n = len(list(MAT_DIR.glob("*/*.mat")))
         print(f"{n} .mat files in {MAT_DIR.relative_to(REPO_ROOT)}")
 

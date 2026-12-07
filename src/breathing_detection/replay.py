@@ -66,9 +66,12 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--subjects", nargs="+", metavar="GDNxxxx", help="only these (test) subjects")
     args = ap.parse_args()
     test = set(load_split()["test"])
-    recs = [(s, sc) for s, sc, _ in list_recordings() if s in test]
+    recs = [(s, sc) for s, sc, _ in list_recordings() if s in test and (not args.subjects or s in args.subjects)]
+    if not recs:
+        raise SystemExit("no processed test recordings found (run the download + preprocess steps first)")
     with ProcessPoolExecutor(args.jobs) as ex:
         for name in ex.map(build, recs):
             print("replay cache:", name)

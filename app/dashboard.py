@@ -86,6 +86,13 @@ if not (RESULTS_DIR / "estimates.parquet").exists():
 
 est = load_estimates()
 recs = est[["subject", "scenario"]].drop_duplicates().sort_values(["subject", "scenario"])
+# only recordings whose waveforms are available locally (the replay cache is
+# built from the dataset, which is never committed; `make demo` builds one subject)
+recs = recs[[replay_path(s, sc).exists() for s, sc in zip(recs.subject, recs.scenario)]]
+if recs.empty:
+    st.error("No replay cache found. Run `make demo` (one test subject, ~2 GB download) "
+             "or `make data` followed by `make replay`.")
+    st.stop()
 
 # ---------------------------------------------------------------------------
 # sidebar: selection + playback
@@ -113,12 +120,12 @@ t_min, t_max = int(rec_est.t.min()), int(rec_est.t.max())
 
 st.sidebar.markdown("**Playback**")
 c1, c2 = st.sidebar.columns(2)
-if c1.button("▶ Play" if not ss.playing else "⏸ Pause", use_container_width=True):
+if c1.button("▶ Play" if not ss.playing else "⏸ Pause", width="stretch"):
     ss.playing = not ss.playing
     if ss.playing and ss.tpos >= t_max:
         ss.tpos = float(t_min)
     st.rerun()
-if c2.button("⏮ Restart", use_container_width=True):
+if c2.button("⏮ Restart", width="stretch"):
     ss.tpos, ss.playing = float(t_min), False
     st.rerun()
 speed = st.sidebar.radio("Speed", [1, 5, 20], horizontal=True, format_func=lambda v: f"{v}×")
@@ -137,19 +144,19 @@ def signal_figure(rp: dict, t: float, flags: pd.DataFrame) -> go.Figure:
     tt = np.arange(i0, i1) / fs
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.06,
                         subplot_titles=("Radar chest displacement (0.1–3 Hz)", "Reference: ECG and thoracic impedance"))
-    fig.add_trace(go.Scattergl(x=tt, y=rp["band"][i0:i1], name="displacement", line=dict(color="#333", width=1.2)), 1, 1)
+    fig.add_trace(go.Scattergl(mode="lines", x=tt, y=rp["band"][i0:i1], name="displacement", line=dict(color="#333", width=1.2)), 1, 1)
     if show_resp:
-        fig.add_trace(go.Scattergl(x=tt, y=rp["resp"][i0:i1], name="resp band", line=dict(color="#1f77b4", width=1)), 1, 1)
+        fig.add_trace(go.Scattergl(mode="lines", x=tt, y=rp["resp"][i0:i1], name="resp band", line=dict(color="#1f77b4", width=1)), 1, 1)
     if show_card:
-        fig.add_trace(go.Scattergl(x=tt, y=10 * rp["card"][i0:i1], name="cardiac ×10",
+        fig.add_trace(go.Scattergl(mode="lines", x=tt, y=10 * rp["card"][i0:i1], name="cardiac ×10",
                                    line=dict(color="#d62728", width=1)), 1, 1)
     if show_kfb:
         fk = float(rp["fs_kfb"])
         k0, k1 = int(lo * fk), int(t * fk) + 1
         tk = np.arange(k0, k1) / fk
-        fig.add_trace(go.Scattergl(x=tk, y=rp["kfb_resp"][k0:k1], name="KF-B resp",
+        fig.add_trace(go.Scattergl(mode="lines", x=tk, y=rp["kfb_resp"][k0:k1], name="KF-B resp",
                                    line=dict(color="#2ca02c", width=1, dash="dot")), 1, 1)
-        fig.add_trace(go.Scattergl(x=tk, y=10 * rp["kfb_card"][k0:k1], name="KF-B card ×10",
+        fig.add_trace(go.Scattergl(mode="lines", x=tk, y=10 * rp["kfb_card"][k0:k1], name="KF-B card ×10",
                                    line=dict(color="#ff7f0e", width=1, dash="dot")), 1, 1)
     # motion flags (causal detector) as shaded spans
     m = rp["motion"][i0:i1]
@@ -165,16 +172,17 @@ def signal_figure(rp: dict, t: float, flags: pd.DataFrame) -> go.Figure:
     ecg = rp["ecg"][e0:e1]
     z = rp["z0"][z0:z1]
     if len(ecg):
-        fig.add_trace(go.Scattergl(x=np.arange(e0, e1) / fe, y=(ecg - np.median(ecg)) / (np.ptp(ecg) + 1e-9),
+        fig.add_trace(go.Scattergl(mode="lines", x=np.arange(e0, e1) / fe, y=(ecg - np.median(ecg)) / (np.ptp(ecg) + 1e-9),
                                    name="ECG", line=dict(color="#c2185b", width=1)), 2, 1)
     if len(z):
-        fig.add_trace(go.Scattergl(x=np.arange(z0, z1) / fz, y=(z - z.mean()) / (np.ptp(z) + 1e-9) - 1.0,
+        fig.add_trace(go.Scattergl(mode="lines", x=np.arange(z0, z1) / fz, y=(z - z.mean()) / (np.ptp(z) + 1e-9) - 1.0,
                                    name="Z0 (impedance)", line=dict(color="#00897b", width=1)), 2, 1)
     fig.update_yaxes(title_text="mm", row=1, col=1)
     fig.update_yaxes(showticklabels=False, row=2, col=1)
     fig.update_xaxes(range=[lo, max(t, lo + WINDOW_S)], row=2, col=1)
     fig.update_xaxes(title_text="time (s)   [orange: motion flagged]", row=2, col=1)
-    fig.update_layout(height=430, margin=dict(l=40, r=10, t=40, b=30), legend=dict(orientation="h", y=1.12))
+    fig.update_layout(height=470, margin=dict(l=40, r=10, t=30, b=40),
+                      legend=dict(orientation="h", yanchor="top", y=-0.16, x=0))
     return fig
 
 
@@ -222,29 +230,32 @@ def tracks_figure(rec_est: pd.DataFrame, rp: dict, t: float, methods: list[str])
                         subplot_titles=("Heart rate (beats/min)", "Breathing rate (breaths/min)"))
     tr = np.arange(len(rp["hr_ref"]))
     upto = tr <= t
-    fig.add_trace(go.Scattergl(x=tr[upto], y=rp["hr_ref"][upto], name="reference", line=dict(color="black", width=2.5)), 1, 1)
-    fig.add_trace(go.Scattergl(x=tr[upto], y=rp["br_ref"][upto], name="reference", showlegend=False,
+    fig.add_trace(go.Scattergl(mode="lines", x=tr[upto], y=rp["hr_ref"][upto], name="reference", line=dict(color="black", width=2.5)), 1, 1)
+    fig.add_trace(go.Scattergl(mode="lines", x=tr[upto], y=rp["br_ref"][upto], name="reference", showlegend=False,
                                line=dict(color="black", width=2.5)), 2, 1)
     for m in methods:
         g = rec_est[(rec_est.method == m) & (rec_est.t <= t)]
-        fig.add_trace(go.Scattergl(x=g.t, y=g.hr, name=LABELS[m], line=dict(color=COLORS[m], width=1.3)), 1, 1)
-        fig.add_trace(go.Scattergl(x=g.t, y=g.br, name=LABELS[m], showlegend=False,
+        fig.add_trace(go.Scattergl(mode="lines", x=g.t, y=g.hr, name=LABELS[m], line=dict(color=COLORS[m], width=1.3)), 1, 1)
+        fig.add_trace(go.Scattergl(mode="lines", x=g.t, y=g.br, name=LABELS[m], showlegend=False,
                                    line=dict(color=COLORS[m], width=1.3)), 2, 1)
-    # low-confidence / motion seconds of median-Welch (rejected segments)
-    mw = rec_est[(rec_est.method == "median_welch") & (rec_est.t <= t)]
-    bad = mw.t[(mw.reject_frac > 0) | (mw.motion_frac > 0)].to_numpy()
+    # seconds containing samples flagged by the causal motion/step detector
+    fs = float(rp["fs"])
+    n_sec = int(min(t, len(rp["motion"]) / fs))
+    per_sec = rp["motion"][: int(n_sec * fs)].reshape(n_sec, -1).any(axis=1) if n_sec else np.zeros(0, bool)
+    bad = np.flatnonzero(per_sec)
     if bad.size:
         starts = bad[np.r_[True, np.diff(bad) > 1]]
         ends = bad[np.r_[np.diff(bad) > 1, True]]
         for s0, e0 in zip(starts, ends):
-            fig.add_vrect(x0=s0 - 0.5, x1=e0 + 0.5, fillcolor="#ff9800", opacity=0.18, line_width=0)
+            fig.add_vrect(x0=s0, x1=e0 + 1, fillcolor="#ff9800", opacity=0.18, line_width=0)
     for s0, e0 in rp["events"]:
         if s0 <= t:
             fig.add_vrect(x0=s0, x1=min(e0, t), fillcolor="#7e57c2", opacity=0.12, line_width=0)
     fig.add_vline(x=t, line=dict(color="#000", width=1.5))
-    fig.update_xaxes(range=[0, len(tr)], title_text="time (s)   [orange: motion/rejected segments, purple: intervention]",
+    fig.update_xaxes(range=[0, len(tr)], title_text="time (s)   [orange: motion flagged, purple: intervention]",
                      row=2, col=1)
-    fig.update_layout(height=470, margin=dict(l=40, r=10, t=40, b=30), legend=dict(orientation="h", y=1.1))
+    fig.update_layout(height=500, margin=dict(l=40, r=10, t=30, b=40),
+                      legend=dict(orientation="h", yanchor="top", y=-0.13, x=0))
     return fig
 
 
@@ -252,12 +263,13 @@ def error_figure(rec_est: pd.DataFrame, t: float, methods: list[str]) -> go.Figu
     fig = make_subplots(rows=1, cols=2, subplot_titles=("|HR error| (bpm)", "|BR error| (brpm)"))
     for m in methods:
         g = rec_est[(rec_est.method == m) & (rec_est.t <= t)]
-        fig.add_trace(go.Scattergl(x=g.t, y=(g.hr - g.ref_hr).abs(), name=LABELS[m],
+        fig.add_trace(go.Scattergl(mode="lines", x=g.t, y=(g.hr - g.ref_hr).abs(), name=LABELS[m],
                                    line=dict(color=COLORS[m], width=1)), 1, 1)
-        fig.add_trace(go.Scattergl(x=g.t, y=(g.br - g.ref_br).abs(), name=LABELS[m], showlegend=False,
+        fig.add_trace(go.Scattergl(mode="lines", x=g.t, y=(g.br - g.ref_br).abs(), name=LABELS[m], showlegend=False,
                                    line=dict(color=COLORS[m], width=1)), 1, 2)
     fig.update_yaxes(rangemode="tozero")
-    fig.update_layout(height=280, margin=dict(l=40, r=10, t=40, b=30), legend=dict(orientation="h", y=-0.25))
+    fig.update_layout(height=300, margin=dict(l=40, r=10, t=40, b=30),
+                      legend=dict(orientation="h", yanchor="top", y=-0.2, x=0))
     return fig
 
 
@@ -319,13 +331,13 @@ with tab_live:
             return
         readouts(rec_est, t, methods)
         a, b = st.columns([3, 2])
-        a.plotly_chart(signal_figure(rp, t, rec_est), use_container_width=True, key="sig")
-        b.plotly_chart(spectrum_figure(rp, t), use_container_width=True, key="spec")
-        st.plotly_chart(tracks_figure(rec_est, rp, t, methods), use_container_width=True, key="tracks")
+        a.plotly_chart(signal_figure(rp, t, rec_est), width="stretch", key="sig")
+        b.plotly_chart(spectrum_figure(rp, t), width="stretch", key="spec")
+        st.plotly_chart(tracks_figure(rec_est, rp, t, methods), width="stretch", key="tracks")
         c, d = st.columns([2, 3])
         c.markdown("**Running error on this recording (up to t)**")
-        c.dataframe(running_table(rec_est, t, methods), use_container_width=True)
-        d.plotly_chart(error_figure(rec_est, t, methods), use_container_width=True, key="err")
+        c.dataframe(running_table(rec_est, t, methods), width="stretch")
+        d.plotly_chart(error_figure(rec_est, t, methods), width="stretch", key="err")
 
     live()
 
@@ -338,21 +350,21 @@ with tab_static:
     ov = met[met.level == "overall"].set_index("method").loc[[m for m in METHODS if m in set(met.method)]]
     ov.index = [LABELS[m] for m in ov.index]
     st.dataframe(ov[["hr_mae", "hr_rmse", "hr_within", "hr_bias", "hr_loa", "br_mae", "br_rmse", "br_within",
-                     "br_bias", "br_loa"]].round(2), use_container_width=True)
+                     "br_bias", "br_loa"]].round(2), width="stretch")
     st.caption("MAE/RMSE/bias/LoA in per-minute units; 'within' = % of seconds within ±2 bpm (HR) / ±1 brpm (BR).")
     abl = met[(met.level == "overall") & met.method.isin(ABLATIONS)].set_index("method")
     if not abl.empty:
         st.markdown("**Ablation: median-Welch with every rejection switched off** (not one of the 9 methods)")
         abl.index = [ABL_LABELS[m] for m in abl.index]
         st.dataframe(abl[["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse", "br_within"]].round(2),
-                     use_container_width=True)
+                     width="stretch")
     rate = st.radio("Rate", ["hr", "br"], horizontal=True, format_func=str.upper)
     for level, title in (("scenario", "MAE by scenario"), ("subject", "MAE by test subject")):
         tab = met[met.level == level].pivot(index="method", columns="group", values=f"{rate}_mae")
         tab = tab.loc[[m for m in METHODS if m in tab.index]]
         tab.index = [LABELS[m] for m in tab.index]
         st.markdown(f"**{title} ({rate.upper()})**")
-        st.dataframe(tab.round(2), use_container_width=True)
+        st.dataframe(tab.round(2), width="stretch")
     for r in ("hr", "br"):
         p = FIG_DIR / f"bland_altman_{r}.png"
         if p.exists():

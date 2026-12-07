@@ -3,7 +3,7 @@ PY ?= .venv/bin/python
 JOBS ?= 4
 export PYTHONUNBUFFERED=1
 
-.PHONY: help setup data split preprocess tune train evaluate replay dashboard test notebooks screenshots all
+.PHONY: help setup data split preprocess tune train evaluate replay dashboard demo test notebooks screenshots all
 
 help:
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -26,7 +26,7 @@ split: ## (re)create data/split.json (fixed seed)
 tune: ## tune the classical pipeline on training subjects (grouped CV)
 	$(PY) -m breathing_detection.tune --jobs $(JOBS)
 
-train: tune 
+train: tune ## tune classical methods, then train the ML models (training subjects only)
 	$(PY) -m breathing_detection.ml.train --jobs $(JOBS)
 
 evaluate: ## run all 9 methods on the 6 test subjects (streaming) -> results/
@@ -39,6 +39,13 @@ replay: ## (re)build only the dashboard replay cache
 dashboard: ## interactive replay of the test recordings
 	$(PY) -m streamlit run app/dashboard.py
 
+DEMO_SUBJECT ?= GDN0003
+demo: ## dashboard demo without the full dataset: one test subject (~2 GB download), committed models/results
+	$(PY) scripts/download_data.py --subjects $(DEMO_SUBJECT)
+	$(PY) -m breathing_detection.preprocess --jobs $(JOBS) --subjects $(DEMO_SUBJECT)
+	$(PY) -m breathing_detection.replay --jobs $(JOBS) --subjects $(DEMO_SUBJECT)
+	$(PY) -m streamlit run app/dashboard.py
+
 notebooks: ## execute the notebooks in place
 	$(PY) -m jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
 
@@ -48,4 +55,4 @@ screenshots: ## README screenshots of the dashboard (needs Node Playwright)
 test: ## unit tests (synthetic data; no dataset needed)
 	$(PY) -m pytest
 
-all: data train evaluate
+all: data train evaluate ## everything: download, tune + train, evaluate
