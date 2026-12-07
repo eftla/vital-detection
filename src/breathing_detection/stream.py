@@ -60,6 +60,7 @@ class StreamConfig:
     conf_ref_br: float = 30.0
     kfa_hr_ml: RateKFParams = field(default_factory=lambda: RateKFParams(q=0.5, r0=4.0))
     kfa_br_ml: RateKFParams = field(default_factory=lambda: RateKFParams(q=0.1, r0=1.0))
+    kfa_hr_cnn: RateKFParams = field(default_factory=lambda: RateKFParams(q=0.5, r0=4.0))
     kfb: OscEKFParams = field(default_factory=OscEKFParams)
     kfb_decim: int = 2              # Model B runs at 50/2 = 25 Hz
 
@@ -77,6 +78,7 @@ class StreamConfig:
             kfa_hr=RateKFParams(**d["kfa_hr"]), kfa_br=RateKFParams(**d["kfa_br"]),
             conf_ref_hr=d["conf_ref_hr"], conf_ref_br=d["conf_ref_br"],
             kfa_hr_ml=RateKFParams(**d["kfa_hr_ml"]), kfa_br_ml=RateKFParams(**d["kfa_br_ml"]),
+            kfa_hr_cnn=RateKFParams(**d.get("kfa_hr_cnn", d["kfa_hr"])),
             kfb=OscEKFParams(**d["kfb"]), kfb_decim=d["kfb_decim"],
         )
 
@@ -223,8 +225,8 @@ def run_recording(disp: np.ndarray, fs: float, cfg: StreamConfig, methods=METHOD
             if "cnn" in methods:
                 emit("cnn", mw.assign(hr=hr_c))
             if "cnn+kfA" in methods:
-                w = np.ones(len(hr_c))
-                hr_ck, _ = kalman_a(hr_c, w, cfg.kfa_hr, (60 * CARD_BAND[0], 60 * CARD_BAND[1]))
+                w = np.ones(len(hr_c))     # the CNN has no confidence output: constant R
+                hr_ck, _ = kalman_a(hr_c, w, cfg.kfa_hr_cnn, (60 * CARD_BAND[0], 60 * CARD_BAND[1]))
                 emit("cnn+kfA", tracks["median_welch+kfA"].assign(hr=hr_ck))
 
     df = pd.concat(out, ignore_index=True)

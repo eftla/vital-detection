@@ -7,7 +7,7 @@ data/uploads/
 *.mat
 # Large intermediate artefacts
 results/cache/
-results/models/*.pt
+results/models/*.ckpt
 # Python
 __pycache__/
 *.py[cod]
