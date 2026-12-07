@@ -1,6 +1,6 @@
 """Train all ML components on the 24 training subjects (grouped-by-subject CV).
 
-    python -m breathing_detection.ml.train [--jobs 4] [--skip-cnn]
+    python -m breathing_detection.ml.train [--jobs 4] [--skip-cnn | --only-cnn]
 
 Requires ``python -m breathing_detection.tune`` first (it writes the tuned
 classical configuration and caches the training-set Fourier tracks).
@@ -16,7 +16,9 @@ Steps
    the rule-based pick on the same folds.
 4. **CNN HR regressor**: width chosen by 3-fold grouped CV; out-of-fold
    predictions tune Kalman A for the CNN; final model trained on all 24
-   training subjects.
+   training subjects. The CNN needs nothing from ``tune``, so
+   ``--only-cnn`` can run while tuning is in progress (results in
+   ``results/tuning/cnn_summary.json``, merged into ``stream_config.json``).
 
 Outputs: ``results/models/{quality_hr,quality_br,harmonic}.txt``,
 ``results/models/cnn_hr.pt``, an updated ``stream_config.json`` and
@@ -179,7 +181,7 @@ def train_harmonic(tracks: pd.DataFrame, folds, summary: dict) -> None:
     print("harmonic:", summary["harmonic"], flush=True)
 
 
-def train_cnn(recs: list[dict], folds3, summary: dict, cfg, epochs_cv: int = 6) -> None:
+def train_cnn(recs: list[dict], folds3, summary: dict, epochs_cv: int = 6) -> None:
     widths = [16, 32]
     cv_scores = {}
     oof = {}
@@ -208,7 +210,6 @@ def train_cnn(recs: list[dict], folds3, summary: dict, cfg, epochs_cv: int = 6) 
     kgrid = [RateKFParams(q=q, r0=r0) for q, r0 in itertools.product([0.01, 0.05, 0.2, 1.0, 5.0], [1.0, 4.0, 16.0, 64.0])]
     tab = _kfa_table(df, "hr", "one", kgrid, CARD_BAND)
     best, kcv, ktr = select_with_cv(tab)
-    cfg.kfa_hr_cnn = kgrid[best]
     print(f"  final CNN (width {w}) on all training subjects", flush=True)
     final = CNNRegressor(prm=CNNParams(width=w))
     final.fit(recs, seed=0)
@@ -219,11 +220,50 @@ def train_cnn(recs: list[dict], folds3, summary: dict, cfg, epochs_cv: int = 6) 
     print("cnn:", summary["cnn"], flush=True)
 
 
+CNN_SUMMARY = TUNE_DIR / "cnn_summary.json"
+
+
+def merge_cnn_config() -> bool:
+    """Copy the CNN's Kalman A parameters into stream_config.json (if both exist).
+
+    The CNN does not depend on the tuned classical configuration, so it can be
+    trained while ``tune`` is still running; its results live in their own
+    file until this merge."""
+    if not (CNN_SUMMARY.exists() and CONFIG_FILE.exists()):
+        return False
+    cfg = load_config()
+    cfg.kfa_hr_cnn = RateKFParams(**json.loads(CNN_SUMMARY.read_text())["kalman_cnn"])
+    cfg.to_json(CONFIG_FILE)
+    return True
+
+
+def run_cnn(jobs: int) -> None:
+    """CNN only: needs the processed training recordings, nothing from ``tune``."""
+    train = load_split()["train"]
+    from ..tune import train_recordings
+
+    with ProcessPoolExecutor(jobs) as ex:
+        recs = list(ex.map(_cnn_recs_job, [(s, sc, 2) for s, sc in train_recordings()]))
+    assert {r["subject"] for r in recs} <= set(train), "test subjects in the CNN training set!"
+    summary: dict = {}
+    train_cnn(recs, grouped_folds(train, 3), summary)
+    CNN_SUMMARY.write_text(json.dumps(summary["cnn"], indent=2, default=float))
+    if merge_cnn_config():
+        print(f"merged the CNN Kalman parameters into {CONFIG_FILE}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
-    ap.add_argument("--skip-cnn", action="store_true")
+    ap.add_argument("--skip-cnn", action="store_true", help="quality + harmonic models only")
+    ap.add_argument("--only-cnn", action="store_true",
+                    help="CNN only (does not need tune; can run in parallel with it)")
     args = ap.parse_args()
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    if args.only_cnn:
+        run_cnn(args.jobs)
+        return
+
     cfg = load_config()
     train = load_split()["train"]
     tracks = pd.read_parquet(CACHE_DIR / "train_tracks.parquet")
@@ -247,12 +287,9 @@ def main() -> None:
 
     if not args.skip_cnn:
         print("CNN ...", flush=True)
-        recs_args = [(s, sc, 2) for s, sc, _ in groups]
-        with ProcessPoolExecutor(args.jobs) as ex:
-            recs = list(ex.map(_cnn_recs_job, recs_args))
-        train_cnn(recs, grouped_folds(train, 3), summary, cfg)
-        cfg.to_json(CONFIG_FILE)
-        summary_path.write_text(json.dumps(summary, indent=2, default=float))
+        run_cnn(args.jobs)
+    elif merge_cnn_config():
+        print("merged the existing CNN results")
     print(f"models in {MODELS_DIR}")
 
 

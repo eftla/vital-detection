@@ -26,7 +26,7 @@ split: ## (re)create data/split.json (fixed seed)
 tune: ## tune the classical pipeline on training subjects (grouped CV)
 	$(PY) -m breathing_detection.tune --jobs $(JOBS)
 
-train: tune ## tune classical methods, then train the ML models (training subjects only)
+train: tune 
 	$(PY) -m breathing_detection.ml.train --jobs $(JOBS)
 
 evaluate: ## run all 9 methods on the 6 test subjects (streaming) -> results/
