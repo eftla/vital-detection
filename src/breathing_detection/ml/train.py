@@ -90,9 +90,13 @@ def _kfa_table(df, rate, p_col, grid, band):
     return per_subject_mae(pd.concat(rows), rate)
 
 
+# LightGBM capacity grid (num_leaves x boosting rounds), shared by both models
+LGB_GRID = list(itertools.product([3, 7, 15, 31], [30, 100, 300]))
+
+
 # ---------------------------------------------------------------------------
 def train_quality(feats: pd.DataFrame, tracks: pd.DataFrame, folds, summary: dict, cfg) -> None:
-    grid = list(itertools.product([7, 15, 31], [100, 300]))
+    grid = LGB_GRID
     for rate, band in (("hr", CARD_BAND), ("br", RESP_BAND)):
         y = weak_labels(tracks, rate)
         ok = np.isfinite(y)
@@ -155,7 +159,7 @@ def train_harmonic(tracks: pd.DataFrame, folds, summary: dict) -> None:
         parts.append(c)
     cands = pd.concat(parts, ignore_index=True)
     train_rows = np.isfinite(cands.y.to_numpy())
-    grid = list(itertools.product([7, 15, 31], [100, 300]))
+    grid = LGB_GRID
 
     def pick_mae(model, sub):
         res = []
