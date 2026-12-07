@@ -19,28 +19,28 @@
     "kalman_peakratio_R_train_mae": 5.281288505328878
   },
   "quality_br": {
-    "num_leaves": 7,
+    "num_leaves": 3,
     "rounds": 100,
-    "cv_logloss": 0.6582822966562754,
+    "cv_logloss": 0.6531451396159249,
     "label_clean_rate": 0.555543219666931,
-    "oof_auc": 0.6435930724923892,
+    "oof_auc": 0.6522983237136978,
     "peak_ratio_auc": 0.6400453049090842,
     "kalman_ml_R": {
-      "q": 0.002,
-      "r0": 64.0,
+      "q": 0.0002,
+      "r0": 16.0,
       "gate": 3.0,
       "rho": 0.9,
       "max_reject": 10,
       "p0": 100.0
     },
-    "kalman_ml_R_train_mae": 2.4483690709281105,
-    "kalman_ml_R_cv_mae": 2.4666590033398856,
+    "kalman_ml_R_train_mae": 2.448732407216104,
+    "kalman_ml_R_cv_mae": 2.4668793986142483,
     "kalman_peakratio_R_train_mae": 2.392680250776682
   },
   "harmonic": {
-    "num_leaves": 7,
+    "num_leaves": 3,
     "rounds": 100,
-    "cv_mae_ml_pick": 5.808106056108033,
+    "cv_mae_ml_pick": 5.7823608016134,
     "cv_mae_rule_pick": 5.871237225191926
   }
 }
