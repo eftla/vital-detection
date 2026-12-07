@@ -67,7 +67,7 @@ summ.groupby("scenario")[["s_duration", "s_hr_mean", "s_br_mean", "s_hr_vs_tfm_m
 ]
 
 fourier = [
-    ("md", "# 02 · Fourier estimation (Method 1)\n\nRaw FFT vs. mean-Welch vs. median-Welch with motion rejection, "
+    ("md", "# 02 · Fourier estimation (methods 1–3)\n\nRaw FFT vs. mean-Welch vs. median-Welch with motion rejection, "
            "and harmonic rejection, on synthetic and training data."),
     ("code", SETUP),
     ("code", """\

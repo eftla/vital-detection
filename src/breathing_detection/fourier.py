@@ -1,4 +1,4 @@
-"""Method 1: motion-robust spectral estimation of BR and HR.
+"""Fourier methods (1–3): motion-robust spectral estimation of BR and HR.
 
 Pipeline for one trailing analysis window (all functions below are pure; the
 streaming runner in ``stream.py`` calls them once per second):

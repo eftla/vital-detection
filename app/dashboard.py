@@ -35,9 +35,9 @@ from breathing_detection.stream import ABLATIONS, METHODS, load_config  # noqa: 
 st.set_page_config(page_title="vital-detection · radar HR/BR replay", layout="wide")
 
 LABELS = {
-    "raw_fft": "Raw FFT", "mean_welch": "Mean-Welch", "median_welch": "Median-Welch (M1)",
-    "median_welch+kfA": "M1 + Kalman A", "kfB": "Kalman B (EKF)", "median_welch+kfA_mlR": "M1 + KF-A, ML R",
-    "median_welch+mlharm+kfA": "M1 + ML harmonic + KF-A", "cnn": "CNN", "cnn+kfA": "CNN + Kalman A",
+    "raw_fft": "Raw FFT", "mean_welch": "Mean-Welch", "median_welch": "Median-Welch + rejection",
+    "median_welch+kfA": "Median-Welch + KF-A", "kfB": "Kalman B (EKF)", "median_welch+kfA_mlR": "Median-Welch + KF-A (ML R)",
+    "median_welch+mlharm+kfA": "ML harmonic pick + KF-A", "cnn": "CNN", "cnn+kfA": "CNN + Kalman A",
 }
 ABL_LABELS = {"abl_median_welch_norej": "Median-Welch, no rejection",
               "abl_median_welch_norej+kfA": "Median-Welch, no rejection + Kalman A"}
@@ -230,7 +230,7 @@ def tracks_figure(rec_est: pd.DataFrame, rp: dict, t: float, methods: list[str])
         fig.add_trace(go.Scattergl(x=g.t, y=g.hr, name=LABELS[m], line=dict(color=COLORS[m], width=1.3)), 1, 1)
         fig.add_trace(go.Scattergl(x=g.t, y=g.br, name=LABELS[m], showlegend=False,
                                    line=dict(color=COLORS[m], width=1.3)), 2, 1)
-    # low-confidence / motion seconds of Method 1 (rejected segments)
+    # low-confidence / motion seconds of median-Welch (rejected segments)
     mw = rec_est[(rec_est.method == "median_welch") & (rec_est.t <= t)]
     bad = mw.t[(mw.reject_frac > 0) | (mw.motion_frac > 0)].to_numpy()
     if bad.size:

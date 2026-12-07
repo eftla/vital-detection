@@ -18,13 +18,13 @@ Methods (names used in results/estimates.parquet):
 ==========================  ===================================================
 raw_fft                     single FFT per window
 mean_welch                  mean-Welch
-median_welch                median-Welch + segment rejection (Method 1)
-median_welch+kfA            Method 1 + Kalman Model A
+median_welch                median-Welch + segment rejection (method 3)
+median_welch+kfA            method 3 + Kalman Model A
 kfB                         Kalman Model B (oscillator EKF)
-median_welch+kfA_mlR        Method 1 + Kalman A with ML quality-adaptive R
-median_welch+mlharm+kfA     Method 1 + ML harmonic picker + Kalman A
-cnn                         end-to-end CNN (HR); BR from Method 1
-cnn+kfA                     CNN HR + Kalman A; BR from Method 1 + Kalman A
+median_welch+kfA_mlR        method 3 + Kalman A with ML quality-adaptive R
+median_welch+mlharm+kfA     method 3 + ML harmonic picker + Kalman A
+cnn                         end-to-end CNN (HR); BR from method 3
+cnn+kfA                     CNN HR + Kalman A; BR from method 3 + Kalman A
 ==========================  ===================================================
 """
 
