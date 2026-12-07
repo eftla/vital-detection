@@ -21,3 +21,6 @@ split: ## (re)create data/split.json (fixed seed)
 
 test: ## run the unit tests (synthetic data; no dataset needed)
 	$(PY) -m pytest
+
+preprocess: ## demodulate radar + compute references -> data/processed/*.npz
+	$(PY) -m breathing_detection.preprocess --jobs 4
