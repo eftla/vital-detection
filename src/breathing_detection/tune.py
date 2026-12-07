@@ -174,7 +174,7 @@ def main() -> None:
 
     def stage_br(b):
         grid = [replace(b, br_win_s=w, br_seg_s=s)
-                for w, s in itertools.product([30, 45, 60, 90], [10, 15, 20, 30, 45]) if s <= w / 1.5]
+                for w, s in itertools.product([30, 45, 60, 90, 120], [10, 15, 20, 30, 45]) if s <= w / 1.5]
         best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "br")
         _save_grid(_grid_table(grid, tab, "", ["br_win_s", "br_seg_s"]), "fourier_br", n_pass)
         summary["fourier_br"] = {"best": {"br_win_s": grid[best].br_win_s, "br_seg_s": grid[best].br_seg_s},
@@ -184,7 +184,7 @@ def main() -> None:
 
     def stage_hr_window(b):
         grid = [replace(b, hr_win_s=w, hr_seg_s=s)
-                for w, s in itertools.product([10, 16, 20, 30], [5, 6, 8, 10, 15]) if s <= w / 1.5]
+                for w, s in itertools.product([10, 16, 20, 30, 45, 60], [5, 6, 8, 10, 15]) if s <= w / 1.5]
         best, cv, tr, tab, _ = _run_fourier_grid(recs, grid, args.jobs, "hr")
         _save_grid(_grid_table(grid, tab, "", ["hr_win_s", "hr_seg_s"]), "fourier_hr_window", n_pass)
         summary["fourier_hr_window"] = {"best": {"hr_win_s": grid[best].hr_win_s, "hr_seg_s": grid[best].hr_seg_s},

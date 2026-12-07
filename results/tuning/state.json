@@ -11,12 +11,12 @@
     },
     "fourier_hr_window": {
       "best": {
-        "hr_win_s": 16,
-        "hr_seg_s": 8
+        "hr_win_s": 30,
+        "hr_seg_s": 6
       },
-      "train_mae": 8.945294165440867,
-      "cv_mae": 9.149649202685081,
-      "pass": 1
+      "train_mae": 6.459704633526521,
+      "cv_mae": 6.559796431043276,
+      "pass": 2
     },
     "pass_start": {
       "1": {
@@ -74,8 +74,8 @@
     "spectrum": "median",
     "br_win_s": 90,
     "br_seg_s": 30,
-    "hr_win_s": 16,
-    "hr_seg_s": 8,
+    "hr_win_s": 30,
+    "hr_seg_s": 6,
     "reject_factor": 20.0,
     "ref_span_s": 120.0,
     "v_max": 25.0,
@@ -90,6 +90,7 @@
     "p1_br",
     "p1_hr_window",
     "p1_rejection",
-    "p2_br"
+    "p2_br",
+    "p2_hr_window"
   ]
 }
