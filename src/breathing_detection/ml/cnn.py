@@ -12,7 +12,7 @@ Augmentation (training only):
 * time-stretch by s ∈ [0.85, 1.15]: s·400 source samples are resampled to
   400, which multiplies every frequency, and the label, by s.
 
-~25 k parameters; trains on a laptop CPU in minutes.
+~26 k parameters at width 16, ~99 k at width 32; trains on a laptop CPU in minutes.
 """
 
 from __future__ import annotations
