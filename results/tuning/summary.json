@@ -127,5 +127,25 @@
     "cv_mae_hr_plus_br": 10.763693400778099,
     "hr_train_mae": 5.979414420640256,
     "br_train_mae": 3.8177102774758986
+  },
+  "kalman_b_refine": {
+    "best": {
+      "mode": "joint",
+      "harmonic": true,
+      "harmonic3": true,
+      "q_phase": 0.001,
+      "q_fr": 3e-06,
+      "q_fc": 0.001,
+      "q_ar": 0.5,
+      "q_ac": 0.001,
+      "q_drift": 0.01,
+      "r_resp": 0.1,
+      "r_card": 0.005,
+      "gate": 4.0
+    },
+    "train_mae_hr_plus_br": 9.469633763916208,
+    "cv_mae_hr_plus_br": 10.101272861818156,
+    "hr_train_mae": 5.67910845848716,
+    "br_train_mae": 3.790525305429048
   }
 }

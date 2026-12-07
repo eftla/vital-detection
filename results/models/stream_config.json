@@ -62,7 +62,7 @@
     "harmonic": true,
     "harmonic3": true,
     "q_phase": 0.001,
-    "q_fr": 1e-05,
+    "q_fr": 3e-06,
     "q_fc": 0.001,
     "q_ar": 0.5,
     "q_ac": 0.001,
