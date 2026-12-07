@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "jupyter>=1.0", "nbconvert>=7", "kaleido>=0.2.1", "playwright>=1.40"]
+dev = ["pytest>=8", "jupyter>=1.0", "nbconvert>=7", "nbformat>=5.9"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

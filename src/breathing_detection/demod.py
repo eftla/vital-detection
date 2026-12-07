@@ -175,20 +175,56 @@ class Demodulated:
     disp: np.ndarray          # chest displacement (mm), causal
     iq: np.ndarray            # calibrated complex baseband
     iq_resid: np.ndarray      # |iq| - 1 (relative radial residual)
-    calibration: Calibration
+    calibration: Calibration  # the initial calibration
+    recal_times: list[float]  # times (s) at which a new calibration took effect
 
 
 def demodulate(i_raw: np.ndarray, q_raw: np.ndarray, fs_in: float, fs_out: float = FS,
-               calib_s: float = CALIB_S) -> Demodulated:
+               calib_s: float = CALIB_S, recalibrate: bool = True, block_s: float = 10.0,
+               window_s: float = 20.0, resid_thresh: float = 0.25) -> Demodulated:
     """Raw radar I/Q -> calibrated I/Q -> unwrapped phase -> displacement (mm).
 
-    Every step after the calibration fit is causal (see module docstring).
+    Causal re-calibration (``recalibrate=True``): the scene can change during a
+    recording (e.g. the tilt table moves), which shifts the DC offset so the
+    initial ellipse no longer fits. At every block boundary b (every
+    ``block_s`` s) we look at the *trailing* ``window_s`` seconds [b - window, b).
+    If their median radial residual exceeds ``resid_thresh``, a new ellipse is
+    fitted to that trailing window and used from b on. The phase is offset so it
+    continues smoothly across the switch. Only samples before b are used to
+    decide and fit, so the result stays causal.
     """
     i = decimate_causal(np.asarray(i_raw, float), fs_in, fs_out)
     q = decimate_causal(np.asarray(q_raw, float), fs_in, fs_out)
     # Skip the first 0.5 s (filter start-up transient) inside the calibration segment.
     n0, n1 = int(0.5 * fs_out), int(calib_s * fs_out)
-    cal = calibrate(i[n0:n1], q[n0:n1])
-    z = cal.apply(i, q)
-    phi = np.unwrap(np.angle(z))          # cumulative -> causal
-    return Demodulated(fs_out, phase_to_displacement_mm(phi), z, np.abs(z) - 1.0, cal)
+    cal0 = cal = calibrate(i[n0:n1], q[n0:n1])
+
+    n = len(i)
+    z = np.empty(n, complex)
+    phi = np.empty(n)
+    recal_times: list[float] = []
+    block, win = int(block_s * fs_out), int(window_s * fs_out)
+    start = 0
+    bounds = list(range(n1, n, block)) if recalibrate else []
+    for b in bounds + [n]:
+        if b <= start:
+            continue
+        zz = cal.apply(i[start:b], q[start:b])
+        ph = np.unwrap(np.angle(zz))
+        if start > 0:
+            # Continue the phase from the previous block: the first sample of this
+            # block is the previous phase plus the (wrapped) angular step between
+            # them. With an unchanged calibration this equals ordinary unwrapping.
+            ph += phi[start - 1] + np.angle(zz[0] * np.conj(z[start - 1])) - ph[0]
+        z[start:b], phi[start:b] = zz, ph
+        start = b
+        if b >= n:
+            break
+        lo = max(0, b - win)
+        resid = np.median(np.abs(np.abs(cal.apply(i[lo:b], q[lo:b])) - 1.0))
+        if resid > resid_thresh:
+            new = calibrate(i[lo:b], q[lo:b])
+            if new.fit_residual < resid:
+                cal = new
+                recal_times.append(b / fs_out)
+    return Demodulated(fs_out, phase_to_displacement_mm(phi), z, np.abs(z) - 1.0, cal0, recal_times)

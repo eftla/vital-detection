@@ -154,5 +154,45 @@ subjects, with no overlap (checked by `tests/test_split.py`).
 | `events` | – | `(start, end)` intervention intervals |
 | `tfm_hr`, `tfm_hr_t` | per beat | TFM beat-to-beat HR, used to cross-check the ECG reference |
 
-Exactly how the references are computed is described in `src/breathing_detection/reference.py`
-and in the README.
+Exactly how the references are computed is described in `src/breathing_detection/reference.py`.
+
+## Reference validation
+
+Two independent checks (`data/processed/summary.csv`):
+
+* **HR vs. the TFM's own beat-to-beat HR** (115 recordings that have `tfm_param`, both smoothed over
+  8 s): median MAE **0.32 bpm**, 90th percentile 1.3 bpm, with the best agreement at zero lag (no time
+  offset between the channels). The few larger differences come from two sources. In GDN0006 TiltUp,
+  the TFM's HR has spikes up to 97 bpm while the RR series is regular (a TFM artefact). GDN0007 and
+  GDN0009 have genuinely irregular rhythms (pauses and early beats), so implausible RR intervals are
+  rejected there.
+* **BR vs. the spectral peak of Z0** (centred 60 s windows): median MAE **0.98 brpm**, 90th
+  percentile 2.8 brpm. The spectral check itself is coarse for irregular breathers.
+
+Two pitfalls found and fixed while building the references:
+
+1. **Cardiac ripples on Z0.** During long expiratory pauses, the ~1 Hz cardiac pulsation forms small
+   local maxima. A median-prominence threshold counted them as breaths and doubled BR (≈20 instead of
+   ≈10 brpm in GDN0028 and GDN0013). The fix is a threshold relative to the local breathing amplitude.
+2. **Slow breathers.** GDN0003 and GDN0009 breathe at about 6 brpm with 10–14 s pauses, which the radar
+   confirms. Only gaps > 20 s (or marked apnea/Valsalva intervals) count as breath-holds.
+
+Fraction of seconds with an undefined reference (excluded from scoring for that rate):
+
+| scenario | HR undefined | BR undefined |
+|---|---:|---:|
+| Resting | 1.9 % | 1.7 % |
+| Valsalva | 1.5 % | 10.3 % (manoeuvres) |
+| Apnea | 3.0 % | 57.6 % (breath-holds) |
+| TiltUp | 0.9 % | 2.0 % |
+| TiltDown | 2.3 % | 1.9 % |
+
+## Radar calibration
+
+The ellipse fit is accepted for 117 of 135 recordings; the other 18 fall back to a circle fit. The
+**TiltDown** recordings showed why a single calibration is not enough. Moving the table changes the
+static reflections, so the I/Q centre moves: with a fixed calibration from the first 20 s, the median
+radial residual reached 2.8–9.6 (the circle no longer encloses the origin correctly). `demod.demodulate`
+therefore re-calibrates causally. Every 10 s it checks the trailing 20 s, refits if the residual
+exceeds 0.25, and keeps the phase continuous across the switch. The median residual over all
+recordings is now 0.12.
