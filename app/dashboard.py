@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from breathing_detection.config import CARD_BAND, EVAL_START_S, FIG_DIR, RESP_BAND, RESULTS_DIR  # noqa: E402
 from breathing_detection.fourier import estimate_window, jump_flags  # noqa: E402
 from breathing_detection.replay import replay_path  # noqa: E402
-from breathing_detection.stream import METHODS, load_config  # noqa: E402
+from breathing_detection.stream import ABLATIONS, METHODS, load_config  # noqa: E402
 
 st.set_page_config(page_title="vital-detection · radar HR/BR replay", layout="wide")
 
@@ -39,6 +39,8 @@ LABELS = {
     "median_welch+kfA": "M1 + Kalman A", "kfB": "Kalman B (EKF)", "median_welch+kfA_mlR": "M1 + KF-A, ML R",
     "median_welch+mlharm+kfA": "M1 + ML harmonic + KF-A", "cnn": "CNN", "cnn+kfA": "CNN + Kalman A",
 }
+ABL_LABELS = {"abl_median_welch_norej": "Median-Welch, no rejection",
+              "abl_median_welch_norej+kfA": "Median-Welch, no rejection + Kalman A"}
 COLORS = dict(zip(METHODS, ["#9e9e9e", "#b39ddb", "#1f77b4", "#0b3d91", "#2ca02c", "#17becf",
                             "#ff7f0e", "#d62728", "#8c564b"]))
 WINDOW_S = 30          # scrolling signal window
@@ -338,6 +340,12 @@ with tab_static:
     st.dataframe(ov[["hr_mae", "hr_rmse", "hr_within", "hr_bias", "hr_loa", "br_mae", "br_rmse", "br_within",
                      "br_bias", "br_loa"]].round(2), use_container_width=True)
     st.caption("MAE/RMSE/bias/LoA in per-minute units; 'within' = % of seconds within ±2 bpm (HR) / ±1 brpm (BR).")
+    abl = met[(met.level == "overall") & met.method.isin(ABLATIONS)].set_index("method")
+    if not abl.empty:
+        st.markdown("**Ablation: median-Welch with every rejection switched off** (not one of the 9 methods)")
+        abl.index = [ABL_LABELS[m] for m in abl.index]
+        st.dataframe(abl[["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse", "br_within"]].round(2),
+                     use_container_width=True)
     rate = st.radio("Rate", ["hr", "br"], horizontal=True, format_func=str.upper)
     for level, title in (("scenario", "MAE by scenario"), ("subject", "MAE by test subject")):
         tab = met[met.level == level].pivot(index="method", columns="group", values=f"{rate}_mae")
