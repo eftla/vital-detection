@@ -84,7 +84,19 @@
       },
       "pass": 3
     },
-    "fourier_passes": 2
+    "fourier_passes": 3,
+    "kalman_a_hr": {
+      "best": {
+        "q": 0.001,
+        "r0": 256.0,
+        "gate": 3.0,
+        "rho": 0.9,
+        "max_reject": 10,
+        "p0": 100.0
+      },
+      "train_mae": 5.281288505328878,
+      "cv_mae": 5.289858903460516
+    }
   },
   "base": {
     "spectrum": "median",
@@ -112,6 +124,7 @@
     "p3_br",
     "p3_hr_window",
     "p3_rejection",
-    "tracks"
+    "tracks",
+    "kalman_a_hr"
   ]
 }

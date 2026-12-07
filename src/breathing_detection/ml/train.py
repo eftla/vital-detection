@@ -116,8 +116,11 @@ def train_quality(feats: pd.DataFrame, tracks: pd.DataFrame, folds, summary: dic
         final.save(MODELS_DIR / f"quality_{rate}.txt")
         tracks[f"p_{rate}"] = oof
         # tune Kalman A for R = r0 / p
-        qs = [0.01, 0.05, 0.2, 1.0, 5.0] if rate == "hr" else [0.002, 0.01, 0.05, 0.2, 1.0]
-        rs = [0.25, 1.0, 4.0, 16.0] if rate == "hr" else [0.06, 0.25, 1.0, 4.0]
+        # same ~3-decade span as the classical Kalman A grid in tune.py
+        if rate == "hr":
+            qs, rs = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 5.0], [1.0, 4.0, 16.0, 64.0, 256.0]
+        else:
+            qs, rs = [0.0002, 0.0005, 0.002, 0.01, 0.05, 0.2, 1.0], [0.06, 0.25, 1.0, 4.0, 16.0, 64.0]
         kgrid = [RateKFParams(q=q, r0=r) for q, r in itertools.product(qs, rs)]
         tab = _kfa_table(tracks, rate, f"p_{rate}", kgrid, band)
         best, cv, trm = select_with_cv(tab)
@@ -207,7 +210,8 @@ def train_cnn(recs: list[dict], folds3, summary: dict, epochs_cv: int = 6) -> No
         rows.append(pd.DataFrame({"subject": r["subject"], "scenario": r["scenario"], "t": r["t_all"],
                                   "hr": oof[(w, r["subject"], r["scenario"])], "ref_hr": r["hr_all"], "one": 1.0}))
     df = pd.concat(rows, ignore_index=True)
-    kgrid = [RateKFParams(q=q, r0=r0) for q, r0 in itertools.product([0.01, 0.05, 0.2, 1.0, 5.0], [1.0, 4.0, 16.0, 64.0])]
+    kgrid = [RateKFParams(q=q, r0=r0) for q, r0 in itertools.product([0.01, 0.05, 0.2, 1.0, 5.0, 20.0, 100.0],
+                                                                         [1.0, 4.0, 16.0, 64.0, 256.0])]
     tab = _kfa_table(df, "hr", "one", kgrid, CARD_BAND)
     best, kcv, ktr = select_with_cv(tab)
     print(f"  final CNN (width {w}) on all training subjects", flush=True)
