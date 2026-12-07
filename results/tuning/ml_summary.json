@@ -1,0 +1,46 @@
+{
+  "quality_hr": {
+    "num_leaves": 15,
+    "rounds": 100,
+    "cv_logloss": 0.5316060216139791,
+    "label_clean_rate": 0.6881167331513752,
+    "oof_auc": 0.7545065083207632,
+    "peak_ratio_auc": 0.6800863999394218,
+    "kalman_ml_R": {
+      "q": 0.003,
+      "r0": 256.0,
+      "gate": 3.0,
+      "rho": 0.9,
+      "max_reject": 10,
+      "p0": 100.0
+    },
+    "kalman_ml_R_train_mae": 5.330710400931386,
+    "kalman_ml_R_cv_mae": 5.408610061519817,
+    "kalman_peakratio_R_train_mae": 5.281288505328878
+  },
+  "quality_br": {
+    "num_leaves": 7,
+    "rounds": 100,
+    "cv_logloss": 0.6582822966562754,
+    "label_clean_rate": 0.555543219666931,
+    "oof_auc": 0.6435930724923892,
+    "peak_ratio_auc": 0.6400453049090842,
+    "kalman_ml_R": {
+      "q": 0.002,
+      "r0": 64.0,
+      "gate": 3.0,
+      "rho": 0.9,
+      "max_reject": 10,
+      "p0": 100.0
+    },
+    "kalman_ml_R_train_mae": 2.4483690709281105,
+    "kalman_ml_R_cv_mae": 2.4666590033398856,
+    "kalman_peakratio_R_train_mae": 2.392680250776682
+  },
+  "harmonic": {
+    "num_leaves": 7,
+    "rounds": 100,
+    "cv_mae_ml_pick": 5.808106056108033,
+    "cv_mae_rule_pick": 5.871237225191926
+  }
+}
