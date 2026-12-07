@@ -1,6 +1,11 @@
 """Metrics, Bland-Altman analysis and the final test-set evaluation.
 
     python -m breathing_detection.evaluate          # run all methods on the 6 test subjects
+    python -m breathing_detection.evaluate --report-only   # metrics + figures from estimates.parquet
+
+Outputs: results/estimates.parquet, results/metrics.csv (overall / subject /
+scenario / subject×scenario), results/comparison.csv (subject-level bootstrap
+comparison with median-Welch) and results/figures/bland_altman_{hr,br}.png.
 
 Metrics (same for every method, computed per subject, per scenario and overall):
 
@@ -59,6 +64,35 @@ def subject_mean_mae(df: pd.DataFrame, rate: str) -> float:
     per = df.groupby("subject").apply(
         lambda g: np.nanmean(np.abs(g[rate] - g[f"ref_{rate}"])), include_groups=False)
     return float(per.mean())
+
+
+def compare_to_baseline(est: pd.DataFrame, methods: list[str], baseline: str, n_boot: int = 5000,
+                        seed: int = 0) -> pd.DataFrame:
+    """Subject-level comparison of every method with `baseline`.
+
+    For each rate: the mean over subjects of the per-subject MAE, its
+    difference from the baseline (negative = better), a 95 % bootstrap CI of
+    that difference (subjects resampled with replacement, so the uncertainty
+    reflects the small number of test subjects), and the number of subjects
+    on which the method beats the baseline.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for rate in ("hr", "br"):
+        err = est.assign(e=(est[rate] - est[f"ref_{rate}"]).abs())
+        per = err.groupby(["method", "subject"]).e.mean().unstack("subject")   # [method x subject]
+        subjects = per.columns.to_numpy()
+        idx = rng.integers(0, len(subjects), size=(n_boot, len(subjects)))
+        for m in methods:
+            d = (per.loc[m] - per.loc[baseline]).to_numpy()
+            boot = d[idx].mean(axis=1)
+            rows.append({"rate": rate, "method": m, "subject_mean_mae": float(per.loc[m].mean()),
+                         "diff_vs_baseline": float(d.mean()),
+                         "ci_low": float(np.percentile(boot, 2.5)), "ci_high": float(np.percentile(boot, 97.5)),
+                         "subjects_better": int((d < 0).sum()), "n_subjects": len(d)})
+    out = pd.DataFrame(rows)
+    out.insert(2, "baseline", baseline)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -129,18 +163,30 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--report-only", action="store_true",
+                    help="recompute metrics/figures from results/estimates.parquet")
     args = ap.parse_args()
     test = set(load_split()["test"])
     recs = [(s, sc) for s, sc, _ in list_recordings() if s in test]
     print(f"Evaluating {len(METHODS)} methods on {len(recs)} test recordings (streaming mode)")
-    with ProcessPoolExecutor(args.jobs) as ex:
-        parts = list(ex.map(_eval_recording, recs))
-    est = pd.concat(parts, ignore_index=True)
-    cols = ["subject", "scenario", "t", "method", "br", "hr", "br_conf", "hr_conf", "ref_br", "ref_hr",
-            "reject_frac", "motion_frac", "in_event"]
-    est = est[[c for c in cols if c in est]]
-    RESULTS_DIR.mkdir(exist_ok=True)
-    est.to_parquet(RESULTS_DIR / "estimates.parquet", index=False)
+    if args.report_only:
+        est = pd.read_parquet(RESULTS_DIR / "estimates.parquet")
+    else:
+        with ProcessPoolExecutor(args.jobs) as ex:
+            parts = list(ex.map(_eval_recording, recs))
+        est = pd.concat(parts, ignore_index=True)
+        cols = ["subject", "scenario", "t", "method", "br", "hr", "br_conf", "hr_conf", "ref_br", "ref_hr",
+                "reject_frac", "motion_frac", "in_event"]
+        est = est[[c for c in cols if c in est]]
+        RESULTS_DIR.mkdir(exist_ok=True)
+        est.to_parquet(RESULTS_DIR / "estimates.parquet", index=False)
+    assert set(est.subject) <= test, "non-test subject in the evaluation!"
+    report(est)
+
+
+def report(est: pd.DataFrame) -> None:
+    """metrics.csv, comparison.csv and the Bland-Altman figures from the estimates."""
+    from .stream import ABLATIONS, METHODS
 
     overall = summarize(est.assign(scope="all"), ["method", "scope"]).rename(columns={"scope": "group"})
     overall.insert(1, "level", "overall")
@@ -155,10 +201,16 @@ def main() -> None:
     metrics = metrics.sort_values(["level", "group", "method"], key=lambda s: s.map(order) if s.name == "method" else s)
     metrics.to_csv(RESULTS_DIR / "metrics.csv", index=False, float_format="%.4f")
 
+    present = [m for m in METHODS + ABLATIONS if m in set(est.method)]
+    comp = compare_to_baseline(est, present, "median_welch")
+    comp.to_csv(RESULTS_DIR / "comparison.csv", index=False, float_format="%.4f")
+
     for rate in ("hr", "br"):
-        bland_altman_figure(est, METHODS, rate, FIG_DIR / f"bland_altman_{rate}.png")
+        bland_altman_figure(est, [m for m in METHODS if m in present], rate, FIG_DIR / f"bland_altman_{rate}.png")
     pd.set_option("display.width", 200)
-    print(overall.set_index("method").loc[METHODS + ABLATIONS][["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse", "br_within"]].round(2))
+    print(overall.set_index("method").loc[present][["hr_mae", "hr_rmse", "hr_within", "br_mae", "br_rmse",
+                                                     "br_within"]].round(2))
+    print(comp.round(2).to_string(index=False))
 
 
 if __name__ == "__main__":
